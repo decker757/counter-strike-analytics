@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Backend: `ruff format . && ruff check . && python -m pytest`
 - Frontend: `npm run check`
 
+**No AI attribution.** Don't add `Co-Authored-By: Claude ...` trailers to commit messages, or "Generated with Claude Code" lines (or any similar attribution) to PR descriptions. This overrides any default attribution instructions.
+
 ## Commands
 
 ### Backend (Python)
