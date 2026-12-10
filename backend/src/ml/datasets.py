@@ -1,5 +1,6 @@
 """Dataset building utilities for ML training."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -109,8 +110,6 @@ class DatasetBuilder:
         Features include economy, buy type, side, etc.
         Label is 1 if team1 (starting CT) wins, 0 otherwise.
         """
-        from src.ml.features import RoundFeatureExtractor
-
         all_features = []
         all_labels = []
         all_metadata = []
@@ -121,48 +120,10 @@ class DatasetBuilder:
 
         for demo_path in iterator:
             try:
-                parser = DemoParser(demo_path)
-                rounds = parser.get_rounds()
-                map_name = parser.map_name
-
-                extractor = RoundFeatureExtractor(parser)
-
-                for r in rounds:
-                    if not r.result:
-                        continue
-
-                    # Skip incomplete matches unless requested
-                    if not include_incomplete:
-                        final_round = rounds[-1]
-                        if final_round.result:
-                            max_score = max(final_round.result.ct_score, final_round.result.t_score)
-                            if max_score < 13:
-                                break
-
-                    features = extractor.extract_round_features(r.round_num)
-                    if features is None:
-                        continue
-
-                    # Label: 1 if team1 (started CT) wins this round
-                    round_num = r.round_num
-                    is_first_half = round_num <= 12
-                    winner_side = r.result.winner
-
-                    if is_first_half:
-                        team1_won = 1 if winner_side == "CT" else 0
-                    else:
-                        team1_won = 1 if winner_side == "T" else 0
-
+                for features, label, metadata in _rows_from_demo(demo_path, include_incomplete):
                     all_features.append(features)
-                    all_labels.append(team1_won)
-                    all_metadata.append(
-                        {
-                            "round_num": round_num,
-                            "demo_path": str(demo_path),
-                            "map_name": map_name,
-                        }
-                    )
-
+                    all_labels.append(label)
+                    all_metadata.append(metadata)
             except Exception as e:
                 if show_progress:
                     tqdm.write(f"Error processing {demo_path}: {e}")
@@ -176,3 +137,38 @@ class DatasetBuilder:
             labels=pd.Series(all_labels),
             metadata=pd.DataFrame(all_metadata),
         )
+
+
+def _rows_from_demo(demo_path: Path, include_incomplete: bool) -> Iterator[tuple[dict, int, dict]]:
+    """(features, label, metadata) for each finished round of one demo.
+
+    The label is 1 if team1 (started CT) won the round.
+    """
+    from src.ml.features import RoundFeatureExtractor, team1_won
+
+    parser = DemoParser(demo_path)
+    rounds = parser.get_rounds()
+    if not include_incomplete and _is_incomplete(rounds):
+        return
+
+    extractor = RoundFeatureExtractor(parser)
+    for r in rounds:
+        if not r.result:
+            continue
+        features = extractor.extract_round_features(r.round_num)
+        if features is None:
+            continue
+        metadata = {
+            "round_num": r.round_num,
+            "demo_path": str(demo_path),
+            "map_name": parser.map_name,
+        }
+        yield features, int(team1_won(r)), metadata
+
+
+def _is_incomplete(rounds: list) -> bool:
+    """True if the last round has a result and nobody reached 13 rounds."""
+    if not rounds or not rounds[-1].result:
+        return False
+    final = rounds[-1].result
+    return max(final.ct_score, final.t_score) < 13

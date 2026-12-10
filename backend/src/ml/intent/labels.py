@@ -10,6 +10,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from .geometry import Point, turn_angle
+
 
 class IntentLabeler:
     """Generates self-supervised training labels for intent prediction.
@@ -114,68 +116,31 @@ class IntentLabeler:
         Returns:
             Action class index (0=holding, 1=pushing, 2=rotating, 3=falling_back)
         """
-        current = player_df[player_df["tick"] == tick]
-        if current.empty:
+        path = _observed_path(player_df, tick, tickrate)
+        if path is None:
+            return self.ACTION_HOLDING
+        return self._action_for_path(*path, is_ct=is_ct)
+
+    def _action_for_path(self, start: Point, mid: Point, end: Point, is_ct: bool) -> int:
+        """Classify movement start -> mid -> end over the 2 s window."""
+        total_displacement = math.sqrt((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2)
+        if total_displacement < self.HOLDING_MAX_DISPLACEMENT:
             return self.ACTION_HOLDING
 
-        cx = float(current["X"].iloc[0])
-        cy = float(current["Y"].iloc[0])
-
-        # Get position at mid-point and end of 2s window
-        mid = player_df[player_df["tick"] == tick + tickrate]
-        end = player_df[player_df["tick"] == tick + tickrate * 2]
-
-        if end.empty:
-            # Try shorter horizon
-            end = player_df[player_df["tick"] == tick + tickrate]
-            if end.empty:
-                return self.ACTION_HOLDING
-            ex = float(end["X"].iloc[0])
-            ey = float(end["Y"].iloc[0])
-            mx, my = (cx + ex) / 2, (cy + ey) / 2  # approximate mid
-        else:
-            ex = float(end["X"].iloc[0])
-            ey = float(end["Y"].iloc[0])
-            if not mid.empty:
-                mx = float(mid["X"].iloc[0])
-                my = float(mid["Y"].iloc[0])
-            else:
-                mx, my = (cx + ex) / 2, (cy + ey) / 2
-
-        # Total displacement over 2s window
-        total_disp = math.sqrt((ex - cx) ** 2 + (ey - cy) ** 2)
-
-        # Holding: barely moved
-        if total_disp < self.HOLDING_MAX_DISPLACEMENT:
-            return self.ACTION_HOLDING
-
-        # Determine movement direction relative to spawns
         enemy_spawn = self.t_spawn if is_ct else self.ct_spawn
         own_spawn = self.ct_spawn if is_ct else self.t_spawn
+        toward_enemy = self._moving_toward(*start, *end, enemy_spawn)
+        toward_own = self._moving_toward(*start, *end, own_spawn)
 
-        toward_enemy = self._moving_toward(cx, cy, ex, ey, enemy_spawn)
-        toward_own = self._moving_toward(cx, cy, ex, ey, own_spawn)
-
-        # Check for rotation (direction change between first and second half)
-        angle1 = math.atan2(my - cy, mx - cx)
-        angle2 = math.atan2(ey - my, ex - mx)
-        angle_diff = abs(angle2 - angle1)
-        if angle_diff > math.pi:
-            angle_diff = 2 * math.pi - angle_diff
-
-        if angle_diff > self.ROTATING_ANGLE_MIN and total_disp > self.ROTATING_MIN_DISPLACEMENT:
+        turned = turn_angle(start, mid, end) > self.ROTATING_ANGLE_MIN
+        if turned and total_displacement > self.ROTATING_MIN_DISPLACEMENT:
             return self.ACTION_ROTATING
-
-        # Falling back: moving toward own spawn
-        if toward_own and total_disp > self.FALLING_BACK_MIN_DISPLACEMENT:
+        if toward_own and total_displacement > self.FALLING_BACK_MIN_DISPLACEMENT:
             return self.ACTION_FALLING_BACK
-
-        # Pushing: moving toward enemy territory or moderate movement forward
-        if toward_enemy and total_disp > self.PUSHING_MIN_DISPLACEMENT:
+        if toward_enemy and total_displacement > self.PUSHING_MIN_DISPLACEMENT:
             return self.ACTION_PUSHING
-
-        # Default: moderate movement, classify as pushing if moving, else holding
-        if total_disp > self.HOLDING_MAX_DISPLACEMENT:
+        # Some movement but no clear direction
+        if total_displacement > self.HOLDING_MAX_DISPLACEMENT:
             return self.ACTION_PUSHING
         return self.ACTION_HOLDING
 
@@ -221,3 +186,33 @@ class IntentLabeler:
             "pos_label": pos_label,
             "action_label": action_label,
         }
+
+
+def _position_at(player_df: pd.DataFrame, tick: int) -> Point | None:
+    rows = player_df[player_df["tick"] == tick]
+    if rows.empty:
+        return None
+    return (float(rows["X"].iloc[0]), float(rows["Y"].iloc[0]))
+
+
+def _midpoint(a: Point, b: Point) -> Point:
+    return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+
+def _observed_path(player_df: pd.DataFrame, tick: int, tickrate: int) -> tuple | None:
+    """(start, mid, end) positions over the next 2 s, falling back to 1 s if needed."""
+    start = _position_at(player_df, tick)
+    if start is None:
+        return None
+    mid = _position_at(player_df, tick + tickrate)
+    end = _position_at(player_df, tick + tickrate * 2)
+
+    if end is None:
+        # No 2 s position: use the 1 s position as the end and approximate the midpoint
+        if mid is None:
+            return None
+        end = mid
+        mid = _midpoint(start, end)
+    elif mid is None:
+        mid = _midpoint(start, end)
+    return start, mid, end

@@ -9,6 +9,8 @@ from typing import ClassVar
 
 import pandas as pd
 
+from .geometry import turn_angle
+
 
 class RuleBasedIntentPredictor:
     """Predicts player intent using velocity extrapolation and zone graph.
@@ -83,81 +85,78 @@ class RuleBasedIntentPredictor:
             team_filter: 'CT' or 'TERRORIST' to filter, '' for all
             steamid_filter: specific steamid, '' for all
         """
-        # Build cache on first call
         if not self._cache_built:
             self._build_cache(df)
 
+        players, ct_alive, t_alive = self._alive_players_at(tick, team_filter, steamid_filter)
+        predictions = [self._predict_player(p, tick, ct_alive, t_alive) for p in players]
+        return {"tick": tick, "players": predictions}
+
+    def _alive_players_at(
+        self, tick: int, team_filter: str, steamid_filter: str
+    ) -> tuple[list[dict], int, int]:
+        """Alive players at a tick that pass the filters, plus alive counts per side.
+
+        The counts only include players that pass the filters, as before.
+        """
         players = []
         ct_alive = 0
         t_alive = 0
-
-        # Single pass to collect alive players + counts
-        for key, val in self._cache.items():
-            t, sid = key
-            if t != tick:
-                continue
-            x, y, z, alive, team, name = val
-            if not alive:
+        for (cached_tick, steamid), (x, y, z, alive, team, name) in self._cache.items():
+            if cached_tick != tick or not alive:
                 continue
             if team_filter and team != team_filter:
                 continue
-            if steamid_filter and sid != steamid_filter:
+            if steamid_filter and steamid != steamid_filter:
                 continue
 
+            is_ct = team == self.TEAM_CT
             players.append(
                 {
-                    "steamid": sid,
+                    "steamid": steamid,
                     "name": name,
                     "team": team,
                     "x": x,
                     "y": y,
                     "z": z,
-                    "is_ct": team == self.TEAM_CT,
+                    "is_ct": is_ct,
                 }
             )
-            if team == self.TEAM_CT:
+            if is_ct:
                 ct_alive += 1
             elif team == self.TEAM_T:
                 t_alive += 1
+        return players, ct_alive, t_alive
 
-        if not players:
-            return {"tick": tick, "players": []}
+    def _predict_player(self, p: dict, tick: int, ct_alive: int, t_alive: int) -> dict:
+        vel_x, vel_y = self._compute_velocity_fast(p["steamid"], tick)
+        current_zone = self.zone_graph.get_zone(p["x"], p["y"])
+        next_zone = self.zone_graph.predict_next_zone(
+            current_zone, vel_x, vel_y, ct_alive, t_alive, p["is_ct"]
+        )
+        path = self._extrapolate_path(
+            (p["x"], p["y"], p["z"]), (vel_x, vel_y), tick, current_zone, next_zone
+        )
+        action, _ = self._classify_action_fast(
+            p["steamid"], tick, vel_x, vel_y, current_zone, p["is_ct"]
+        )
+        speed = math.sqrt(vel_x**2 + vel_y**2)
 
-        predictions = []
-        for p in players:
-            vel_x, vel_y = self._compute_velocity_fast(p["steamid"], tick)
-            current_zone = self.zone_graph.get_zone(p["x"], p["y"])
-            next_zone = self.zone_graph.predict_next_zone(
-                current_zone, vel_x, vel_y, ct_alive, t_alive, p["is_ct"]
-            )
-            pred_path = self._extrapolate_path(
-                p["x"], p["y"], p["z"], vel_x, vel_y, tick, current_zone, next_zone
-            )
-            action, _ = self._classify_action_fast(
-                p["steamid"], tick, vel_x, vel_y, current_zone, p["is_ct"]
-            )
-            speed = math.sqrt(vel_x**2 + vel_y**2)
-            conf = self._compute_confidence(speed, current_zone, next_zone, action)
+        action_probs = {"holding": 0.1, "pushing": 0.1, "rotating": 0.1, "falling_back": 0.1}
+        action_probs[action] = 0.7
 
-            action_probs = {"holding": 0.1, "pushing": 0.1, "rotating": 0.1, "falling_back": 0.1}
-            action_probs[action] = 0.7
-
-            predictions.append(
-                {
-                    "steamid": p["steamid"],
-                    "name": p["name"],
-                    "team": "CT" if p["is_ct"] else "T",
-                    "current_position": {"x": p["x"], "y": p["y"], "z": p["z"]},
-                    "predictions": pred_path,
-                    "action": action,
-                    "action_probs": action_probs,
-                    "confidence": conf,
-                    "current_zone": current_zone,
-                    "predicted_zone": next_zone,
-                }
-            )
-
-        return {"tick": tick, "players": predictions}
+        return {
+            "steamid": p["steamid"],
+            "name": p["name"],
+            "team": "CT" if p["is_ct"] else "T",
+            "current_position": {"x": p["x"], "y": p["y"], "z": p["z"]},
+            "predictions": path,
+            "action": action,
+            "action_probs": action_probs,
+            "confidence": self._compute_confidence(speed, current_zone, next_zone, action),
+            "current_zone": current_zone,
+            "predicted_zone": next_zone,
+        }
 
     def _compute_velocity_fast(self, steamid: str, tick: int) -> tuple[float, float]:
         """Fast velocity using cache lookups (no DataFrame scans)."""
@@ -204,32 +203,33 @@ class RuleBasedIntentPredictor:
 
         cx, cy = cur[0], cur[1]
         fx, fy = fut[0], fut[1]
-        disp = math.sqrt((fx - cx) ** 2 + (fy - cy) ** 2)
+        displacement = math.sqrt((fx - cx) ** 2 + (fy - cy) ** 2)
 
-        spawn_zone = self.zone_graph.get_spawn_zone(not is_ct)
+        enemy_spawn = self.zone_graph.get_spawn_zone(not is_ct)
         own_spawn = self.zone_graph.get_spawn_zone(is_ct)
-
-        moving_toward_enemy = self._is_moving_toward(cx, cy, fx, fy, spawn_zone)
-        moving_toward_own = self._is_moving_toward(cx, cy, fx, fy, own_spawn)
-
-        # Rotation check
         mid = self._get_position(tick + 32, steamid)
-        direction_changed = False
-        if mid is not None:
-            angle1 = math.atan2(mid[1] - cy, mid[0] - cx)
-            angle2 = math.atan2(fy - mid[1], fx - mid[0])
-            angle_diff = abs(angle2 - angle1)
-            if angle_diff > math.pi:
-                angle_diff = 2 * math.pi - angle_diff
-            direction_changed = angle_diff > self.ROTATING_DIR_CHANGE_MIN
+        direction_changed = (
+            mid is not None
+            and turn_angle((cx, cy), (mid[0], mid[1]), (fx, fy)) > self.ROTATING_DIR_CHANGE_MIN
+        )
+        return self._action_from_movement(
+            displacement,
+            toward_own=self._is_moving_toward(cx, cy, fx, fy, own_spawn),
+            toward_enemy=self._is_moving_toward(cx, cy, fx, fy, enemy_spawn),
+            direction_changed=direction_changed,
+        )
 
-        if disp < self.FALLING_BACK_DISPLACEMENT_MIN:
+    def _action_from_movement(
+        self, displacement: float, toward_own: bool, toward_enemy: bool, direction_changed: bool
+    ) -> tuple[str, float]:
+        """(action, confidence) from where a player went over the next second."""
+        if displacement < self.FALLING_BACK_DISPLACEMENT_MIN:
             return (self.ACTION_HOLDING, 0.7)
-        if moving_toward_own and disp > self.FALLING_BACK_DISPLACEMENT_MIN:
+        if toward_own and displacement > self.FALLING_BACK_DISPLACEMENT_MIN:
             return (self.ACTION_FALLING_BACK, 0.65)
-        if direction_changed and disp > self.PUSHING_DISPLACEMENT_MIN:
+        if direction_changed and displacement > self.PUSHING_DISPLACEMENT_MIN:
             return (self.ACTION_ROTATING, 0.6)
-        if moving_toward_enemy and disp > self.PUSHING_DISPLACEMENT_MIN:
+        if toward_enemy and displacement > self.PUSHING_DISPLACEMENT_MIN:
             return (self.ACTION_PUSHING, 0.65)
         return (self.ACTION_PUSHING, 0.5)
 
@@ -245,15 +245,15 @@ class RuleBasedIntentPredictor:
 
     def _extrapolate_path(
         self,
-        x,
-        y,
-        z,
-        vel_x,
-        vel_y,
-        tick,
-        current_zone,
-        next_zone,
+        position: tuple[float, float, float],
+        velocity: tuple[float, float],
+        tick: int,
+        current_zone: str | None,
+        next_zone: str | None,
     ) -> list[dict]:
+        """Positions at +1/+2/+3 s: damped velocity, pulled toward the predicted next zone."""
+        x, y, z = position
+        vel_x, vel_y = velocity
         predictions = []
         labels = ["+1s", "+2s", "+3s"]
         for i, horizon in enumerate(self.HORIZONS):
