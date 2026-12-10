@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from .features import FEATURE_DIM, IntentFeatureExtractor
 from .labels import IntentLabeler
-from .model import IntentTransformer
+from .model import IntentModelConfig, IntentTransformer
 
 # Default checkpoint directory
 DEFAULT_MODEL_DIR = Path(__file__).parent.parent.parent.parent / "data" / "models"
@@ -259,21 +259,12 @@ class IntentTrainer:
         Returns:
             (trained_model, training_metrics) tuple
         """
-        # Prepare data
         train_loader, val_loader = self.prepare_data()
-
-        # Create model
-        model = IntentTransformer(
-            input_dim=len(self.feature_cols),
-        ).to(self.device)
-
+        model = IntentTransformer(IntentModelConfig(input_dim=len(self.feature_cols)))
+        model = model.to(self.device)
         if verbose:
             print(f"\nModel: {model}")
             print(f"Training on {self.device}")
-
-        # Loss functions
-        pos_criterion = nn.MSELoss()
-        action_criterion = nn.CrossEntropyLoss()
 
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -282,108 +273,89 @@ class IntentTrainer:
 
         best_val_loss = float("inf")
         best_epoch = 0
-        epochs_no_improve = 0
+        epochs_without_improvement = 0
         history = {"train_loss": [], "val_loss": [], "val_pos_mae": []}
 
         for epoch in range(epochs):
-            # Training
-            model.train()
-            train_loss_total = 0.0
-            for batch in train_loader:
-                seq, pos_labels, action_labels = (
-                    batch[0].to(self.device),
-                    batch[1].to(self.device),
-                    batch[2].to(self.device),
-                )
-
-                optimizer.zero_grad()
-                pos_pred, action_pred = model(seq)
-
-                pos_loss = pos_criterion(pos_pred, pos_labels)
-                act_loss = action_criterion(action_pred, action_labels)
-                loss = pos_loss + 0.5 * act_loss
-
-                loss.backward()
-                optimizer.step()
-
-                train_loss_total += loss.item()
-
-            avg_train_loss = train_loss_total / len(train_loader)
-
-            # Validation
-            model.eval()
-            val_loss_total = 0.0
-            val_pos_errors = []
-            with torch.no_grad():
-                for batch in val_loader:
-                    seq, pos_labels, action_labels = (
-                        batch[0].to(self.device),
-                        batch[1].to(self.device),
-                        batch[2].to(self.device),
-                    )
-
-                    pos_pred, action_pred = model(seq)
-                    pos_loss = pos_criterion(pos_pred, pos_labels)
-                    act_loss = action_criterion(action_pred, action_labels)
-                    val_loss_total += (pos_loss + 0.5 * act_loss).item()
-
-                    # Mean absolute position error
-                    pos_mae = torch.abs(pos_pred - pos_labels).mean().item()
-                    val_pos_errors.append(pos_mae)
-
-            avg_val_loss = val_loss_total / len(val_loader)
-            avg_pos_mae = np.mean(val_pos_errors) if val_pos_errors else float("inf")
-
-            history["train_loss"].append(avg_train_loss)
-            history["val_loss"].append(avg_val_loss)
-            history["val_pos_mae"].append(avg_pos_mae)
-
-            scheduler.step(avg_val_loss)
+            train_loss = self._train_one_epoch(model, train_loader, optimizer)
+            val_loss, pos_mae = self._validate(model, val_loader)
+            history["train_loss"].append(train_loss)
+            history["val_loss"].append(val_loss)
+            history["val_pos_mae"].append(pos_mae)
+            scheduler.step(val_loss)
 
             if verbose and (epoch % 5 == 0 or epoch == epochs - 1):
                 print(
                     f"Epoch {epoch + 1:2d}/{epochs} | "
-                    f"train_loss: {avg_train_loss:.4f} | "
-                    f"val_loss: {avg_val_loss:.4f} | "
-                    f"pos_mae: {avg_pos_mae:.2f} units"
+                    f"train_loss: {train_loss:.4f} | "
+                    f"val_loss: {val_loss:.4f} | "
+                    f"pos_mae: {pos_mae:.2f} units"
                 )
 
-            # Early stopping
-            if avg_val_loss < best_val_loss:
-                best_val_loss = avg_val_loss
+            if val_loss < best_val_loss:
+                best_val_loss = val_loss
                 best_epoch = epoch
-                epochs_no_improve = 0
-                # Save best model state
+                epochs_without_improvement = 0
                 self._best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
-            else:
-                epochs_no_improve += 1
-                if epochs_no_improve >= patience:
-                    if verbose:
-                        print(
-                            f"Early stopping at epoch {epoch + 1} "
-                            f"(best: epoch {best_epoch + 1}, val_loss={best_val_loss:.4f})"
-                        )
-                    break
+                continue
 
-        # Restore best model
+            epochs_without_improvement += 1
+            if epochs_without_improvement >= patience:
+                if verbose:
+                    print(
+                        f"Early stopping at epoch {epoch + 1} "
+                        f"(best: epoch {best_epoch + 1}, val_loss={best_val_loss:.4f})"
+                    )
+                break
+
+        # Restore the best weights (note: _best_state can survive from an earlier train() call)
         if hasattr(self, "_best_state"):
             model.load_state_dict(self._best_state)
 
         metrics = {
             "best_val_loss": best_val_loss,
             "best_epoch": best_epoch,
-            "final_pos_mae": avg_pos_mae,
+            "final_pos_mae": pos_mae,
             "history": history,
             "num_samples": len(train_loader.dataset) + len(val_loader.dataset),
             "num_epochs": epoch + 1,
         }
-
         if verbose:
             print(
                 f"\nTraining complete. Best val_loss: {best_val_loss:.4f} (epoch {best_epoch + 1})"
             )
-
         return model, metrics
+
+    def _train_one_epoch(
+        self, model: IntentTransformer, loader: DataLoader, optimizer: torch.optim.Optimizer
+    ) -> float:
+        """One pass over the training data; returns the mean batch loss."""
+        model.train()
+        total_loss = 0.0
+        for batch in loader:
+            sequences, pos_labels, action_labels = (tensor.to(self.device) for tensor in batch)
+            optimizer.zero_grad()
+            pos_pred, action_pred = model(sequences)
+            loss = _combined_loss(pos_pred, action_pred, pos_labels, action_labels)
+            loss.backward()
+            optimizer.step()
+            total_loss += loss.item()
+        return total_loss / len(loader)
+
+    def _validate(self, model: IntentTransformer, loader: DataLoader) -> tuple[float, float]:
+        """(mean batch loss, mean absolute position error) on the validation data."""
+        model.eval()
+        total_loss = 0.0
+        position_errors = []
+        with torch.no_grad():
+            for batch in loader:
+                sequences, pos_labels, action_labels = (tensor.to(self.device) for tensor in batch)
+                pos_pred, action_pred = model(sequences)
+                loss = _combined_loss(pos_pred, action_pred, pos_labels, action_labels)
+                total_loss += loss.item()
+                position_errors.append(torch.abs(pos_pred - pos_labels).mean().item())
+        mean_error = np.mean(position_errors) if position_errors else float("inf")
+        return total_loss / len(loader), mean_error
 
     def save_checkpoint(
         self,
@@ -444,9 +416,11 @@ class IntentTrainer:
             checkpoint = torch.load(path, map_location=device, weights_only=False)
             config = checkpoint["model_config"]
             model = IntentTransformer(
-                input_dim=config["input_dim"],
-                d_model=config.get("d_model", 128),
-                num_layers=config.get("num_layers", 4),
+                IntentModelConfig(
+                    input_dim=config["input_dim"],
+                    d_model=config.get("d_model", 128),
+                    num_layers=config.get("num_layers", 4),
+                )
             ).to(device)
             model.load_state_dict(checkpoint["model_state_dict"])
             model.eval()
@@ -454,3 +428,18 @@ class IntentTrainer:
         except Exception as e:
             print(f"Error loading checkpoint {path}: {e}")
             return None
+
+
+ACTION_LOSS_WEIGHT = 0.5  # action classification matters less than where the player goes
+
+
+def _combined_loss(
+    pos_pred: torch.Tensor,
+    action_pred: torch.Tensor,
+    pos_labels: torch.Tensor,
+    action_labels: torch.Tensor,
+) -> torch.Tensor:
+    """Position MSE plus weighted action cross-entropy."""
+    position_loss = nn.functional.mse_loss(pos_pred, pos_labels)
+    action_loss = nn.functional.cross_entropy(action_pred, action_labels)
+    return position_loss + ACTION_LOSS_WEIGHT * action_loss

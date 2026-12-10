@@ -37,24 +37,6 @@ max-branches = 12
 max-returns = 6
 max-statements = 50
 
-[tool.ruff.lint.per-file-ignores]
-# Legacy code written before these conventions. Do not add new entries:
-# when you change one of these files substantially, split the long functions
-# and remove its entry. Tracked in CONVENTIONS.md ("Known debt").
-"examples/basic_analysis.py" = ["E501"]
-"examples/full_analysis.py" = ["C901", "E501", "PLR0915"]
-"src/analysis/economy_analyzer.py" = ["C901", "PLR0912"]
-"src/analysis/match_analyzer.py" = ["C901", "PLR0912", "PLR0915"]
-"src/ml/datasets.py" = ["C901"]
-"src/ml/features.py" = ["C901", "PLR0912"]
-"src/ml/intent/labels.py" = ["C901", "PLR0911"]
-"src/ml/intent/model.py" = ["PLR0913", "PLR0917"]
-"src/ml/intent/rule_predictor.py" = ["C901", "PLR0911", "PLR0913", "PLR0917"]
-"src/ml/intent/trainer.py" = ["C901", "PLR0915"]
-"src/ml/intent/zone_graph.py" = ["C901"]
-"src/parsers/demo_parser.py" = ["PLR0911"]
-"src/parsers/events.py" = ["C901"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

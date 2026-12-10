@@ -11,6 +11,9 @@ from src.models import (
     RoundState,
 )
 from src.parsers import DemoParser, detect_trade_kills, get_multikills
+from src.utils.sides import TEAMS, economy_for_team, side_of, team_on, winning_team
+
+PISTOL_ROUNDS = (1, 13)
 
 
 @dataclass
@@ -149,49 +152,21 @@ class MatchAnalyzer:
     def _compute_player_stats(self) -> dict[str, PlayerStats]:
         """Compute per-player statistics."""
         stats: dict[str, PlayerStats] = {}
-
-        # Initialize from match rosters
         for steamid, name in self._match.team_ct.players.items():
             stats[steamid] = PlayerStats(steamid=steamid, name=name, team="CT")
         for steamid, name in self._match.team_t.players.items():
             stats[steamid] = PlayerStats(steamid=steamid, name=name, team="T")
 
-        # Process kills
-        kills_by_round: dict[int, list[Kill]] = {}
         for kill in self._kills:
-            if kill.round_num not in kills_by_round:
-                kills_by_round[kill.round_num] = []
-            kills_by_round[kill.round_num].append(kill)
+            _count_kill(stats, kill)
 
-            # Count kills
-            if kill.attacker_steamid and kill.attacker_steamid in stats:
-                stats[kill.attacker_steamid].kills += 1
-                if kill.headshot:
-                    stats[kill.attacker_steamid].headshots += 1
-                if kill.is_trade:
-                    stats[kill.attacker_steamid].trade_kills += 1
+        for first_kill in _first_kill_per_round(self._kills).values():
+            if first_kill.attacker_steamid in stats:
+                stats[first_kill.attacker_steamid].first_kills += 1
+            if first_kill.victim_steamid in stats:
+                stats[first_kill.victim_steamid].first_deaths += 1
 
-            # Count deaths
-            if kill.victim_steamid in stats:
-                stats[kill.victim_steamid].deaths += 1
-
-            # Count assists
-            if kill.assister_steamid and kill.assister_steamid in stats:
-                stats[kill.assister_steamid].assists += 1
-
-        # First kills/deaths
-        for round_kills in kills_by_round.values():
-            if round_kills:
-                round_kills.sort(key=lambda k: k.tick)
-                first_kill = round_kills[0]
-                if first_kill.attacker_steamid and first_kill.attacker_steamid in stats:
-                    stats[first_kill.attacker_steamid].first_kills += 1
-                if first_kill.victim_steamid in stats:
-                    stats[first_kill.victim_steamid].first_deaths += 1
-
-        # Multikills
-        multikills = get_multikills(self._kills)
-        for steamid, counts in multikills.items():
+        for steamid, counts in get_multikills(self._kills).items():
             if steamid in stats:
                 stats[steamid].multikills = counts
 
@@ -203,130 +178,45 @@ class MatchAnalyzer:
         Note: team1_stats = team that started as CT (CT first half, T second half)
               team2_stats = team that started as T (T first half, CT second half)
         """
-        team1_stats = TeamStats(team="Team1 (started CT)")
-        team2_stats = TeamStats(team="Team2 (started T)")
-
-        def get_starting_team_winner(round_num: int, winner_side: str) -> str:
-            """Map round winner side to starting team.
-
-            First half (rounds 1-12): CT side = team1, T side = team2
-            Second half (rounds 13+): CT side = team2, T side = team1
-            """
-            is_first_half = round_num <= 12
-            if is_first_half:
-                return "team1" if winner_side == "CT" else "team2"
-            else:
-                return "team2" if winner_side == "CT" else "team1"
-
-        def get_starting_team_for_side(round_num: int, side: str) -> str:
-            """Map current side to starting team."""
-            is_first_half = round_num <= 12
-            if is_first_half:
-                return "team1" if side == "CT" else "team2"
-            else:
-                return "team2" if side == "CT" else "team1"
+        stats = {
+            "team1": TeamStats(team="Team1 (started CT)"),
+            "team2": TeamStats(team="Team2 (started T)"),
+        }
 
         for r in self._rounds:
             if not r.result:
                 continue
+            winner = winning_team(r)
+            loser = "team2" if winner == "team1" else "team1"
+            _count_round_result(stats[winner], stats[loser], side_of(winner, r.round_num))
 
-            round_num = r.round_num
-            winner_side = r.result.winner  # "CT" or "T" - the side that won
-            winning_team = get_starting_team_winner(round_num, winner_side)
+            if r.round_num in PISTOL_ROUNDS:
+                stats["team1"].pistol_rounds_played += 1
+                stats["team2"].pistol_rounds_played += 1
+                stats[winner].pistol_rounds_won += 1
 
-            # Determine which side each starting team is on this round
-            is_first_half = round_num <= 12
-            team1_side = "CT" if is_first_half else "T"
-            team2_side = "T" if is_first_half else "CT"
+            for team in TEAMS:
+                buy_type = self._buy_type(team, r.round_num)
+                _count_eco_or_force(stats[team], buy_type, won=team == winner)
 
-            # Get economy info
-            economy = self._economy.get(round_num)
-
-            # Get buy type for each starting team (based on their current side)
-            if economy:
-                team1_buy = (
-                    economy.ct_economy.buy_type
-                    if team1_side == "CT"
-                    else economy.t_economy.buy_type
-                )
-                team2_buy = (
-                    economy.ct_economy.buy_type
-                    if team2_side == "CT"
-                    else economy.t_economy.buy_type
-                )
-            else:
-                team1_buy = BuyType.FULL
-                team2_buy = BuyType.FULL
-
-            # Pistol rounds (1 and 13)
-            if round_num in (1, 13):
-                team1_stats.pistol_rounds_played += 1
-                team2_stats.pistol_rounds_played += 1
-                if winning_team == "team1":
-                    team1_stats.pistol_rounds_won += 1
-                else:
-                    team2_stats.pistol_rounds_won += 1
-
-            # Win/loss tracking
-            if winning_team == "team1":
-                team1_stats.rounds_won += 1
-                team2_stats.rounds_lost += 1
-                # Track which side team1 won on
-                if team1_side == "CT":
-                    team1_stats.ct_rounds_won += 1
-                    team2_stats.t_rounds_lost += 1
-                else:
-                    team1_stats.t_rounds_won += 1
-                    team2_stats.ct_rounds_lost += 1
-            else:
-                team2_stats.rounds_won += 1
-                team1_stats.rounds_lost += 1
-                # Track which side team2 won on
-                if team2_side == "CT":
-                    team2_stats.ct_rounds_won += 1
-                    team1_stats.t_rounds_lost += 1
-                else:
-                    team2_stats.t_rounds_won += 1
-                    team1_stats.ct_rounds_lost += 1
-
-            # Eco/force tracking for team1
-            if team1_buy == BuyType.ECO:
-                team1_stats.eco_rounds_played += 1
-                if winning_team == "team1":
-                    team1_stats.eco_rounds_won += 1
-            elif team1_buy == BuyType.FORCE:
-                team1_stats.force_rounds_played += 1
-                if winning_team == "team1":
-                    team1_stats.force_rounds_won += 1
-
-            # Eco/force tracking for team2
-            if team2_buy == BuyType.ECO:
-                team2_stats.eco_rounds_played += 1
-                if winning_team == "team2":
-                    team2_stats.eco_rounds_won += 1
-            elif team2_buy == BuyType.FORCE:
-                team2_stats.force_rounds_played += 1
-                if winning_team == "team2":
-                    team2_stats.force_rounds_won += 1
-
-        # First kill rate
+        first_kills = _first_kill_per_round(self._kills)
         for r in self._rounds:
-            round_num = r.round_num
-            kills = [k for k in self._kills if k.round_num == round_num]
-            if kills:
-                kills.sort(key=lambda k: k.tick)
-                first = kills[0]
-                if first.attacker_team:
-                    fk_team = get_starting_team_for_side(round_num, first.attacker_team)
+            first_kill = first_kills.get(r.round_num)
+            if first_kill is None or not first_kill.attacker_team:
+                continue
+            killer_team = team_on(first_kill.attacker_team, r.round_num)
+            victim_team = "team2" if killer_team == "team1" else "team1"
+            stats[killer_team].first_kills += 1
+            stats[victim_team].first_deaths += 1
 
-                    if fk_team == "team1":
-                        team1_stats.first_kills += 1
-                        team2_stats.first_deaths += 1
-                    else:
-                        team2_stats.first_kills += 1
-                        team1_stats.first_deaths += 1
+        return stats["team1"], stats["team2"]
 
-        return team1_stats, team2_stats
+    def _buy_type(self, team: str, round_num: int) -> BuyType:
+        """A team's buy this round; rounds without economy data count as full buys."""
+        economy = self._economy.get(round_num)
+        if not economy:
+            return BuyType.FULL
+        return economy_for_team(economy, team, round_num).buy_type
 
     def _identify_key_rounds(self) -> list[dict]:
         """Identify key rounds (eco wins, clutches, close rounds)."""
@@ -424,6 +314,55 @@ class MatchAnalyzer:
                 streak_count = 1
 
         return swings
+
+
+def _first_kill_per_round(kills: list[Kill]) -> dict[int, Kill]:
+    """The earliest kill of each round (the first one listed wins a tie)."""
+    first: dict[int, Kill] = {}
+    for kill in kills:
+        current = first.get(kill.round_num)
+        if current is None or kill.tick < current.tick:
+            first[kill.round_num] = kill
+    return first
+
+
+def _count_kill(stats: dict[str, PlayerStats], kill: Kill) -> None:
+    """Credit one kill to its attacker, victim and assister."""
+    attacker = stats.get(kill.attacker_steamid) if kill.attacker_steamid else None
+    if attacker is not None:
+        attacker.kills += 1
+        if kill.headshot:
+            attacker.headshots += 1
+        if kill.is_trade:
+            attacker.trade_kills += 1
+
+    if kill.victim_steamid in stats:
+        stats[kill.victim_steamid].deaths += 1
+
+    if kill.assister_steamid and kill.assister_steamid in stats:
+        stats[kill.assister_steamid].assists += 1
+
+
+def _count_round_result(winner: TeamStats, loser: TeamStats, winner_side: str) -> None:
+    winner.rounds_won += 1
+    loser.rounds_lost += 1
+    if winner_side == "CT":
+        winner.ct_rounds_won += 1
+        loser.t_rounds_lost += 1
+    else:
+        winner.t_rounds_won += 1
+        loser.ct_rounds_lost += 1
+
+
+def _count_eco_or_force(stats: TeamStats, buy_type: BuyType, won: bool) -> None:
+    if buy_type == BuyType.ECO:
+        stats.eco_rounds_played += 1
+        if won:
+            stats.eco_rounds_won += 1
+    elif buy_type == BuyType.FORCE:
+        stats.force_rounds_played += 1
+        if won:
+            stats.force_rounds_won += 1
 
 
 def analyze_match(demo_path: str) -> MatchSummary:

@@ -1,9 +1,21 @@
 """Economy analysis module for buy patterns and economic tendencies."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from src.models import BuyType, EconomyState, RoundState
 from src.parsers import DemoParser
+from src.utils.sides import (
+    TEAMS,
+    economy_for_side,
+    economy_for_team,
+    other_side,
+    side_of,
+    winning_team,
+)
+
+ECO_AVERAGE = 2000  # average money per player below which a team is on eco
+FULL_BUY_AVERAGE = 3500  # average money per player above which a team can full buy
 
 
 @dataclass
@@ -104,6 +116,22 @@ class EconomyAnalyzer:
             money_differential=money_diff,
         )
 
+    def _rounds_with_result_and_economy(self) -> Iterator[tuple[RoundState, EconomyState]]:
+        """Rounds that both finished and have an economy snapshot."""
+        for r in self._rounds:
+            if not r.result:
+                continue
+            economy = self._economy.get(r.round_num)
+            if economy:
+                yield r, economy
+
+    def _rounds_with_economy(self) -> Iterator[tuple[RoundState, EconomyState]]:
+        """Rounds with an economy snapshot, finished or not."""
+        for r in self._rounds:
+            economy = self._economy.get(r.round_num)
+            if economy:
+                yield r, economy
+
     def _analyze_buy_patterns(self, team: str) -> BuyPatternStats:
         """Analyze buy patterns for a specific team.
 
@@ -111,189 +139,71 @@ class EconomyAnalyzer:
             team: "team1" (started CT) or "team2" (started T)
         """
         stats = BuyPatternStats(team=team)
-
-        for r in self._rounds:
-            if not r.result:
-                continue
-
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            # Determine which side this team is on this round
-            if team == "team1":
-                current_side = "CT" if is_first_half else "T"
-            else:
-                current_side = "T" if is_first_half else "CT"
-
-            team_economy = economy.ct_economy if current_side == "CT" else economy.t_economy
-
-            # Determine if this team won
-            winner_side = r.result.winner
-            if is_first_half:
-                winning_team = "team1" if winner_side == "CT" else "team2"
-            else:
-                winning_team = "team2" if winner_side == "CT" else "team1"
-            won = winning_team == team
-
+        for r, economy in self._rounds_with_result_and_economy():
+            team_economy = economy_for_team(economy, team, r.round_num)
             stats.total_rounds += 1
             stats.total_money_spent += team_economy.equipment_value
-
-            buy_type = team_economy.buy_type
-
-            if buy_type == BuyType.PISTOL:
-                stats.pistol_rounds += 1
-            elif buy_type == BuyType.ECO:
-                stats.eco_rounds += 1
-                if won:
-                    stats.eco_wins += 1
-            elif buy_type == BuyType.FORCE:
-                stats.force_rounds += 1
-                if won:
-                    stats.force_wins += 1
-            elif buy_type == BuyType.FULL:
-                stats.full_buy_rounds += 1
-                if won:
-                    stats.full_buy_wins += 1
-            elif buy_type == BuyType.BONUS:
-                stats.bonus_rounds += 1
-
+            _count_buy(stats, team_economy.buy_type, won=winning_team(r) == team)
         return stats
 
     def _detect_economic_swings(self) -> list[EconomicSwing]:
         """Detect significant economic shifts (tracks by starting team, not side)."""
         swings = []
-        eco_threshold = 2000  # Average per player
+        previous_average: dict[str, float] = {"team1": 0, "team2": 0}
 
-        prev_economy: dict[str, int] = {"team1": 0, "team2": 0}
-
-        for r in self._rounds:
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            for team in ["team1", "team2"]:
-                # Determine which side this team is on
-                if team == "team1":
-                    current_side = "CT" if is_first_half else "T"
-                else:
-                    current_side = "T" if is_first_half else "CT"
-
-                team_econ = economy.ct_economy if current_side == "CT" else economy.t_economy
-                current_avg = team_econ.average_money
-                prev_avg = prev_economy[team]
-
-                team_label = "Team1" if team == "team1" else "Team2"
-
-                # Detect reset (high to low)
-                if prev_avg > 3500 and current_avg < eco_threshold:
+        for r, economy in self._rounds_with_economy():
+            for team in TEAMS:
+                current_average = economy_for_team(economy, team, r.round_num).average_money
+                swing = _swing_between(previous_average[team], current_average)
+                if swing is not None:
+                    swing_type, description = swing
+                    team_label = "Team1" if team == "team1" else "Team2"
                     swings.append(
                         EconomicSwing(
                             round_num=r.round_num,
                             team=team,
-                            swing_type="reset",
-                            money_before=int(prev_avg),
-                            money_after=int(current_avg),
-                            description=f"{team_label} was economically reset",
+                            swing_type=swing_type,
+                            money_before=int(previous_average[team]),
+                            money_after=int(current_average),
+                            description=f"{team_label} {description}",
                         )
                     )
-
-                # Detect recovery (low to high)
-                elif prev_avg < eco_threshold and current_avg > 3500:
-                    swings.append(
-                        EconomicSwing(
-                            round_num=r.round_num,
-                            team=team,
-                            swing_type="recovery",
-                            money_before=int(prev_avg),
-                            money_after=int(current_avg),
-                            description=f"{team_label} recovered economy to full buy",
-                        )
-                    )
-
-                prev_economy[team] = current_avg
+                previous_average[team] = current_average
 
         return swings
 
     def _build_round_timeline(self) -> list[dict]:
         """Build detailed round-by-round economic timeline."""
         timeline = []
-
-        for r in self._rounds:
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            # Map sides to starting teams
-            team1_side = "CT" if is_first_half else "T"
-            team2_side = "T" if is_first_half else "CT"
-
-            team1_econ = economy.ct_economy if team1_side == "CT" else economy.t_economy
-            team2_econ = economy.ct_economy if team2_side == "CT" else economy.t_economy
-
-            # Determine winning team
-            if r.result:
-                winner_side = r.result.winner
-                if is_first_half:
-                    winning_team = "team1" if winner_side == "CT" else "team2"
-                else:
-                    winning_team = "team2" if winner_side == "CT" else "team1"
-            else:
-                winning_team = None
-
-            entry = {
-                "round": r.round_num,
-                "team1_money": team1_econ.total_money,
-                "team1_avg": team1_econ.average_money,
-                "team1_buy": team1_econ.buy_type.value,
-                "team1_side": team1_side,
-                "team2_money": team2_econ.total_money,
-                "team2_avg": team2_econ.average_money,
-                "team2_buy": team2_econ.buy_type.value,
-                "team2_side": team2_side,
-                "winner": winning_team,
-                "end_reason": r.result.end_reason.value if r.result else None,
-            }
-            timeline.append(entry)
-
+        for r, economy in self._rounds_with_economy():
+            team1_side = side_of("team1", r.round_num)
+            team2_side = side_of("team2", r.round_num)
+            team1_econ = economy_for_side(economy, team1_side)
+            team2_econ = economy_for_side(economy, team2_side)
+            timeline.append(
+                {
+                    "round": r.round_num,
+                    "team1_money": team1_econ.total_money,
+                    "team1_avg": team1_econ.average_money,
+                    "team1_buy": team1_econ.buy_type.value,
+                    "team1_side": team1_side,
+                    "team2_money": team2_econ.total_money,
+                    "team2_avg": team2_econ.average_money,
+                    "team2_buy": team2_econ.buy_type.value,
+                    "team2_side": team2_side,
+                    "winner": winning_team(r),
+                    "end_reason": r.result.end_reason.value if r.result else None,
+                }
+            )
         return timeline
 
     def _calculate_money_differential(self) -> list[tuple[int, int]]:
         """Calculate money differential (team1 - team2) per round."""
         diffs = []
-
-        for r in self._rounds:
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            team1_side = "CT" if is_first_half else "T"
-            team1_money = (
-                economy.ct_economy.total_money
-                if team1_side == "CT"
-                else economy.t_economy.total_money
-            )
-            team2_money = (
-                economy.t_economy.total_money
-                if team1_side == "CT"
-                else economy.ct_economy.total_money
-            )
-
-            diff = team1_money - team2_money
-            diffs.append((round_num, diff))
-
+        for r, economy in self._rounds_with_economy():
+            team1_money = economy_for_team(economy, "team1", r.round_num).total_money
+            team2_money = economy_for_team(economy, "team2", r.round_num).total_money
+            diffs.append((r.round_num, team1_money - team2_money))
         return diffs
 
     def get_buy_tendency_by_economy_state(self, team: str) -> dict:
@@ -306,75 +216,26 @@ class EconomyAnalyzer:
         Returns what the team typically does in different economic situations.
         """
         tendencies = {
-            "after_loss": {"eco": 0, "force": 0, "full": 0, "total": 0},
-            "after_win": {"eco": 0, "force": 0, "full": 0, "total": 0},
-            "low_money": {"eco": 0, "force": 0, "full": 0, "total": 0},  # <$2500 avg
-            "medium_money": {"eco": 0, "force": 0, "full": 0, "total": 0},  # $2500-$4000
-            "high_money": {"eco": 0, "force": 0, "full": 0, "total": 0},  # >$4000
+            situation: {"eco": 0, "force": 0, "full": 0, "total": 0}
+            for situation in ("after_loss", "after_win", "low_money", "medium_money", "high_money")
         }
+        won_previous: bool | None = None
 
-        prev_won: bool | None = None
-
-        for r in self._rounds:
-            if not r.result:
-                continue
-
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            # Determine which side this team is on
-            if team == "team1":
-                current_side = "CT" if is_first_half else "T"
-            else:
-                current_side = "T" if is_first_half else "CT"
-
-            team_econ = economy.ct_economy if current_side == "CT" else economy.t_economy
+        for r, economy in self._rounds_with_result_and_economy():
+            team_econ = economy_for_team(economy, team, r.round_num)
             buy_type = team_econ.buy_type.value
+            won = winning_team(r) == team
 
-            # Determine if this team won
-            winner_side = r.result.winner
-            if is_first_half:
-                winning_team = "team1" if winner_side == "CT" else "team2"
-            else:
-                winning_team = "team2" if winner_side == "CT" else "team1"
-            won = winning_team == team
-
-            # Skip pistol rounds for tendency analysis
+            # Pistol rounds say nothing about tendencies, but still set "previous round"
             if buy_type == "pistol":
-                prev_won = won
+                won_previous = won
                 continue
 
-            # Categorize buy type
-            if buy_type == "eco":
-                buy_cat = "eco"
-            elif buy_type == "force":
-                buy_cat = "force"
-            else:
-                buy_cat = "full"
-
-            # After win/loss tendencies
-            if prev_won is not None:
-                key = "after_win" if prev_won else "after_loss"
-                tendencies[key][buy_cat] += 1
-                tendencies[key]["total"] += 1
-
-            # Money-based tendencies
-            avg_money = team_econ.average_money
-            if avg_money < 2500:
-                key = "low_money"
-            elif avg_money < 4000:
-                key = "medium_money"
-            else:
-                key = "high_money"
-
-            tendencies[key][buy_cat] += 1
-            tendencies[key]["total"] += 1
-
-            prev_won = won
+            category = buy_type if buy_type in ("eco", "force") else "full"
+            if won_previous is not None:
+                _tally(tendencies["after_win" if won_previous else "after_loss"], category)
+            _tally(tendencies[_money_bracket(team_econ.average_money)], category)
+            won_previous = won
 
         return tendencies
 
@@ -385,73 +246,85 @@ class EconomyAnalyzer:
             team: "team1" (started CT) or "team2" (started T)
         """
         buckets = {
-            "disadvantage_large": {"wins": 0, "total": 0},  # >$5000 behind
-            "disadvantage_small": {"wins": 0, "total": 0},  # $1000-$5000 behind
-            "even": {"wins": 0, "total": 0},  # Within $1000
-            "advantage_small": {"wins": 0, "total": 0},  # $1000-$5000 ahead
-            "advantage_large": {"wins": 0, "total": 0},  # >$5000 ahead
+            bucket: {"wins": 0, "total": 0}
+            for bucket in (
+                "disadvantage_large",  # >$5000 behind
+                "disadvantage_small",  # $1000-$5000 behind
+                "even",  # within $1000
+                "advantage_small",  # $1000-$5000 ahead
+                "advantage_large",  # >$5000 ahead
+            )
         }
 
-        for r in self._rounds:
-            if not r.result:
-                continue
+        for r, economy in self._rounds_with_result_and_economy():
+            side = side_of(team, r.round_num)
+            team_money = economy_for_side(economy, side).total_money
+            opponent_money = economy_for_side(economy, other_side(side)).total_money
+            bucket = buckets[_money_difference_bucket(team_money - opponent_money)]
+            bucket["total"] += 1
+            if winning_team(r) == team:
+                bucket["wins"] += 1
 
-            economy = self._economy.get(r.round_num)
-            if not economy:
-                continue
-
-            round_num = r.round_num
-            is_first_half = round_num <= 12
-
-            # Determine which side this team is on
-            if team == "team1":
-                current_side = "CT" if is_first_half else "T"
-            else:
-                current_side = "T" if is_first_half else "CT"
-
-            team_money = (
-                economy.ct_economy.total_money
-                if current_side == "CT"
-                else economy.t_economy.total_money
-            )
-            opp_money = (
-                economy.t_economy.total_money
-                if current_side == "CT"
-                else economy.ct_economy.total_money
-            )
-
-            diff = team_money - opp_money
-
-            # Determine if this team won
-            winner_side = r.result.winner
-            if is_first_half:
-                winning_team = "team1" if winner_side == "CT" else "team2"
-            else:
-                winning_team = "team2" if winner_side == "CT" else "team1"
-            won = winning_team == team
-
-            if diff < -5000:
-                bucket = "disadvantage_large"
-            elif diff < -1000:
-                bucket = "disadvantage_small"
-            elif diff <= 1000:
-                bucket = "even"
-            elif diff <= 5000:
-                bucket = "advantage_small"
-            else:
-                bucket = "advantage_large"
-
-            buckets[bucket]["total"] += 1
-            if won:
-                buckets[bucket]["wins"] += 1
-
-        # Calculate win rates
         for bucket in buckets.values():
             bucket["win_rate"] = (
                 (bucket["wins"] / bucket["total"] * 100) if bucket["total"] > 0 else 0
             )
-
         return buckets
+
+
+def _count_buy(stats: BuyPatternStats, buy_type: BuyType, won: bool) -> None:
+    """Add one round to the buy-type counters."""
+    if buy_type == BuyType.PISTOL:
+        stats.pistol_rounds += 1
+    elif buy_type == BuyType.ECO:
+        stats.eco_rounds += 1
+        if won:
+            stats.eco_wins += 1
+    elif buy_type == BuyType.FORCE:
+        stats.force_rounds += 1
+        if won:
+            stats.force_wins += 1
+    elif buy_type == BuyType.FULL:
+        stats.full_buy_rounds += 1
+        if won:
+            stats.full_buy_wins += 1
+    elif buy_type == BuyType.BONUS:
+        stats.bonus_rounds += 1
+
+
+def _swing_between(previous_average: float, current_average: float) -> tuple[str, str] | None:
+    """(swing_type, description) when average money crosses between eco and full-buy levels."""
+    if previous_average > FULL_BUY_AVERAGE and current_average < ECO_AVERAGE:
+        return "reset", "was economically reset"
+    if previous_average < ECO_AVERAGE and current_average > FULL_BUY_AVERAGE:
+        return "recovery", "recovered economy to full buy"
+    return None
+
+
+def _tally(counts: dict[str, int], category: str) -> None:
+    counts[category] += 1
+    counts["total"] += 1
+
+
+def _money_bracket(average_money: float) -> str:
+    if average_money < 2500:
+        return "low_money"
+    if average_money < 4000:
+        return "medium_money"
+    return "high_money"
+
+
+def _money_difference_bucket(difference: int) -> str:
+    """Bucket a team's money lead (negative = behind)."""
+    if difference < -5000:
+        return "disadvantage_large"
+    if difference < -1000:
+        return "disadvantage_small"
+    if difference <= 1000:
+        return "even"
+    if difference <= 5000:
+        return "advantage_small"
+    return "advantage_large"
 
 
 def analyze_economy(demo_path: str) -> EconomySummary:

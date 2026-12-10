@@ -21,6 +21,12 @@ from src.parsers import (
 )
 
 
+def eco_summary(stats: dict) -> str:
+    """E.g. '2/5 eco wins (40%)'."""
+    rate = 100 * stats["eco_win_rate"]
+    return f"{stats['eco_wins']}/{stats['eco_rounds']} eco wins ({rate:.0f}%)"
+
+
 def main(demo_path: str):
     print(f"Parsing demo: {demo_path}")
     print("-" * 50)
@@ -54,9 +60,8 @@ def main(demo_path: str):
     timeline = get_economy_timeline(economy, rounds)
     print("Economy Timeline (first 5 rounds):")
     for entry in timeline[:5]:
-        print(
-            f"  Round {entry['round_num']}: CT={entry['ct_buy_type']} vs T={entry['t_buy_type']} -> {entry['winner']}"
-        )
+        buys = f"CT={entry['ct_buy_type']} vs T={entry['t_buy_type']}"
+        print(f"  Round {entry['round_num']}: {buys} -> {entry['winner']}")
     print()
 
     # Eco round performance
@@ -64,12 +69,8 @@ def main(demo_path: str):
     t_eco_stats = analyze_eco_round_performance(economy, rounds, "T")
 
     print("Eco Round Performance:")
-    print(
-        f"  CT: {ct_eco_stats['eco_wins']}/{ct_eco_stats['eco_rounds']} eco wins ({100 * ct_eco_stats['eco_win_rate']:.0f}%)"
-    )
-    print(
-        f"  T:  {t_eco_stats['eco_wins']}/{t_eco_stats['eco_rounds']} eco wins ({100 * t_eco_stats['eco_win_rate']:.0f}%)"
-    )
+    print(f"  CT: {eco_summary(ct_eco_stats)}")
+    print(f"  T:  {eco_summary(t_eco_stats)}")
     print()
 
     # Player positioning sample

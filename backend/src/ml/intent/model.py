@@ -5,8 +5,25 @@ learned positional embeddings and dual output heads (position regression
 + action classification). ~1.7M parameters, trainable on CPU.
 """
 
+from dataclasses import dataclass
+
 import torch
 from torch import nn
+
+
+@dataclass(frozen=True)
+class IntentModelConfig:
+    """Hyperparameters for IntentTransformer."""
+
+    input_dim: int = 50  # features per tick
+    d_model: int = 128  # Transformer hidden dimension
+    nhead: int = 4  # attention heads
+    num_layers: int = 4  # Transformer encoder layers
+    dim_feedforward: int = 512
+    dropout: float = 0.1
+    max_seq_len: int = 32  # for the learned positional embedding
+    num_position_targets: int = 9  # +1/+2/+3 s x (x, y, z)
+    num_action_classes: int = 4
 
 
 class IntentTransformer(nn.Module):
@@ -20,67 +37,50 @@ class IntentTransformer(nn.Module):
     2. What tactical action they're performing (4 classification logits)
     """
 
-    def __init__(
-        self,
-        input_dim: int = 50,
-        d_model: int = 128,
-        nhead: int = 4,
-        num_layers: int = 4,
-        dim_feedforward: int = 512,
-        dropout: float = 0.1,
-        max_seq_len: int = 32,
-        num_position_targets: int = 9,
-        num_action_classes: int = 4,
-    ):
+    def __init__(self, config: IntentModelConfig | None = None):
         """Initialize the model.
 
         Args:
-            input_dim: Number of input features per tick
-            d_model: Transformer hidden dimension
-            nhead: Number of attention heads
-            num_layers: Number of Transformer encoder layers
-            dim_feedforward: Feed-forward hidden dimension
-            dropout: Dropout rate
-            max_seq_len: Maximum sequence length (for positional embedding)
-            num_position_targets: Number of position regression outputs (9)
-            num_action_classes: Number of action classes (4)
+            config: Hyperparameters; defaults to IntentModelConfig().
         """
         super().__init__()
+        config = config or IntentModelConfig()
+        self.config = config
 
-        self.input_dim = input_dim
-        self.d_model = d_model
-        self.max_seq_len = max_seq_len
+        self.input_dim = config.input_dim
+        self.d_model = config.d_model
+        self.max_seq_len = config.max_seq_len
 
         # Input projection: raw features → d_model
-        self.input_proj = nn.Linear(input_dim, d_model)
+        self.input_proj = nn.Linear(config.input_dim, config.d_model)
 
         # Learned positional embedding
-        self.pos_embed = nn.Embedding(max_seq_len, d_model)
+        self.pos_embed = nn.Embedding(config.max_seq_len, config.d_model)
 
         # Transformer encoder
         encoder_layer = nn.TransformerEncoderLayer(
-            d_model=d_model,
-            nhead=nhead,
-            dim_feedforward=dim_feedforward,
-            dropout=dropout,
+            d_model=config.d_model,
+            nhead=config.nhead,
+            dim_feedforward=config.dim_feedforward,
+            dropout=config.dropout,
             activation="gelu",
             batch_first=True,
         )
-        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=config.num_layers)
 
         # Output heads
         self.pos_head = nn.Sequential(
-            nn.Linear(d_model, d_model),
+            nn.Linear(config.d_model, config.d_model),
             nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(d_model, num_position_targets),
+            nn.Dropout(config.dropout),
+            nn.Linear(config.d_model, config.num_position_targets),
         )
 
         self.action_head = nn.Sequential(
-            nn.Linear(d_model, d_model),
+            nn.Linear(config.d_model, config.d_model),
             nn.GELU(),
-            nn.Dropout(dropout),
-            nn.Linear(d_model, num_action_classes),
+            nn.Dropout(config.dropout),
+            nn.Linear(config.d_model, config.num_action_classes),
         )
 
         # Initialize weights

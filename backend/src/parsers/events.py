@@ -1,5 +1,7 @@
 """Event extraction utilities for demo parsing."""
 
+from collections import Counter
+
 from src.models import DamageEvent, GrenadeEvent, Kill
 
 
@@ -119,37 +121,18 @@ def get_multikills(kills: list[Kill]) -> dict[str, dict[int, int]]:
     Returns:
         Dict mapping steamid -> {2: count, 3: count, 4: count, 5: count}
     """
-    # Group kills by round and player
-    kills_by_round_player: dict[int, dict[str, int]] = {}
+    kills_per_round = Counter(
+        (kill.round_num, kill.attacker_steamid)
+        for kill in kills
+        if kill.attacker_steamid is not None
+    )
 
-    for kill in kills:
-        if kill.attacker_steamid is None:
-            continue
-
-        if kill.round_num not in kills_by_round_player:
-            kills_by_round_player[kill.round_num] = {}
-
-        player_kills = kills_by_round_player[kill.round_num]
-        if kill.attacker_steamid not in player_kills:
-            player_kills[kill.attacker_steamid] = 0
-        player_kills[kill.attacker_steamid] += 1
-
-    # Aggregate multi-kill counts
     multikills: dict[str, dict[int, int]] = {}
-
-    for player_kills in kills_by_round_player.values():
-        for steamid, kill_count in player_kills.items():
-            if kill_count >= 2:
-                if steamid not in multikills:
-                    multikills[steamid] = {2: 0, 3: 0, 4: 0, 5: 0}
-                if kill_count >= 5:
-                    multikills[steamid][5] += 1
-                elif kill_count >= 4:
-                    multikills[steamid][4] += 1
-                elif kill_count >= 3:
-                    multikills[steamid][3] += 1
-                else:
-                    multikills[steamid][2] += 1
+    for (_round_num, steamid), kill_count in kills_per_round.items():
+        if kill_count < 2:
+            continue
+        counts = multikills.setdefault(steamid, {2: 0, 3: 0, 4: 0, 5: 0})
+        counts[min(kill_count, 5)] += 1  # 5+ kills count as an ace
 
     return multikills
 

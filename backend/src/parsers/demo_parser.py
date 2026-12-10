@@ -22,6 +22,20 @@ from src.models import (
 )
 from src.utils.config import get_economy_config
 
+# Checked in order: the first rule with a keyword in the CS2 reason string wins.
+# Order matters: "t_win" is also a substring of "ct_win".
+_REASON_KEYWORDS = [
+    (("bomb_exploded", "target_bombed"), RoundEndReason.T_WIN_BOMB),
+    (("bomb_defused", "defuse"), RoundEndReason.CT_WIN_DEFUSE),
+    (("time", "round_draw"), RoundEndReason.CT_WIN_TIME),
+    (("ct_killed", "ct_win"), RoundEndReason.CT_WIN_ELIMINATION),
+    (("t_killed", "t_win"), RoundEndReason.T_WIN_ELIMINATION),
+]
+_ELIMINATION_BY_WINNER = {
+    "CT": RoundEndReason.CT_WIN_ELIMINATION,
+    "T": RoundEndReason.T_WIN_ELIMINATION,
+}
+
 
 class DemoParser:
     """High-level interface for parsing CS2 demo files."""
@@ -156,26 +170,15 @@ class DemoParser:
         self._rounds = rounds
         return rounds
 
-    def _parse_round_end_reason(self, reason: str, winner: str) -> RoundEndReason:
+    @staticmethod
+    def _parse_round_end_reason(reason: str, winner: str) -> RoundEndReason:
         """Convert CS2 reason string to RoundEndReason enum."""
         reason = reason.lower()
-
-        if "bomb_exploded" in reason or "target_bombed" in reason:
-            return RoundEndReason.T_WIN_BOMB
-        elif "bomb_defused" in reason or "defuse" in reason:
-            return RoundEndReason.CT_WIN_DEFUSE
-        elif "time" in reason or "round_draw" in reason:
-            return RoundEndReason.CT_WIN_TIME
-        elif "ct_killed" in reason or "ct_win" in reason:
-            return RoundEndReason.CT_WIN_ELIMINATION
-        elif "t_killed" in reason or "t_win" in reason:
-            return RoundEndReason.T_WIN_ELIMINATION
-        elif winner == "CT":
-            return RoundEndReason.CT_WIN_ELIMINATION
-        elif winner == "T":
-            return RoundEndReason.T_WIN_ELIMINATION
-
-        return RoundEndReason.UNKNOWN
+        for keywords, end_reason in _REASON_KEYWORDS:
+            if any(keyword in reason for keyword in keywords):
+                return end_reason
+        # No recognisable reason: assume an elimination by whoever won
+        return _ELIMINATION_BY_WINNER.get(winner, RoundEndReason.UNKNOWN)
 
     def get_kills(self) -> list[Kill]:
         """Parse and return all kills."""

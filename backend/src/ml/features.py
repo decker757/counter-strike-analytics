@@ -2,8 +2,14 @@
 
 from typing import ClassVar
 
-from src.models import BuyType
+from src.models import BuyType, RoundState, TeamEconomy
 from src.parsers import DemoParser
+from src.utils.sides import economy_for_team, is_first_half, side_of
+
+
+def team1_won(round_state: RoundState) -> bool:
+    """True if team1 won. Unlike sides.winning_team, an "unknown" winner counts for team2."""
+    return round_state.result.winner == side_of("team1", round_state.round_num)
 
 
 class RoundFeatureExtractor:
@@ -31,85 +37,25 @@ class RoundFeatureExtractor:
         Returns dict of features or None if round data unavailable.
         """
         economy = self._economy.get(round_num)
-        if not economy:
+        round_state = next((r for r in self._rounds if r.round_num == round_num), None)
+        if not economy or not round_state:
             return None
 
-        # Find the round state
-        round_state = None
-        for r in self._rounds:
-            if r.round_num == round_num:
-                round_state = r
-                break
+        team1_econ = economy_for_team(economy, "team1", round_num)
+        team2_econ = economy_for_team(economy, "team2", round_num)
+        team1_score, team2_score = self._score_before(round_num)
+        previous_winner = self._previous_round_winner(round_num)
 
-        if not round_state:
-            return None
-
-        is_first_half = round_num <= 12
-
-        # Map economy to team1 (started CT) and team2 (started T)
-        if is_first_half:
-            team1_econ = economy.ct_economy
-            team2_econ = economy.t_economy
-            team1_side = "CT"
-        else:
-            team1_econ = economy.t_economy
-            team2_econ = economy.ct_economy
-            team1_side = "T"
-
-        # Get previous round result for momentum features
-        prev_round_winner = None
-        if round_num > 1:
-            for r in self._rounds:
-                if r.round_num == round_num - 1 and r.result:
-                    prev_winner_side = r.result.winner
-                    prev_first_half = (round_num - 1) <= 12
-                    if prev_first_half:
-                        prev_round_winner = "team1" if prev_winner_side == "CT" else "team2"
-                    else:
-                        prev_round_winner = "team1" if prev_winner_side == "T" else "team2"
-                    break
-
-        # Calculate score at start of this round
-        team1_score = 0
-        team2_score = 0
-        for r in self._rounds:
-            if r.round_num >= round_num:
-                break
-            if r.result:
-                r_first_half = r.round_num <= 12
-                if r_first_half:
-                    if r.result.winner == "CT":
-                        team1_score += 1
-                    else:
-                        team2_score += 1
-                elif r.result.winner == "T":
-                    team1_score += 1
-                else:
-                    team2_score += 1
-
-        features = {
+        return {
             # Round context
             "round_num": round_num,
-            "is_first_half": int(is_first_half),
+            "is_first_half": int(is_first_half(round_num)),
             "is_pistol": int(round_num in (1, 13)),
             "is_second_pistol": int(round_num == 13),
-            # Team1 (started CT) features
-            "team1_side_is_ct": int(team1_side == "CT"),
-            "team1_total_money": team1_econ.total_money,
-            "team1_avg_money": team1_econ.average_money,
-            "team1_equipment_value": team1_econ.equipment_value,
-            "team1_buy_type": self.BUY_TYPE_MAP.get(team1_econ.buy_type, 0),
-            "team1_is_eco": int(team1_econ.buy_type == BuyType.ECO),
-            "team1_is_force": int(team1_econ.buy_type == BuyType.FORCE),
-            "team1_is_full": int(team1_econ.buy_type in (BuyType.FULL, BuyType.BONUS)),
-            # Team2 (started T) features
-            "team2_total_money": team2_econ.total_money,
-            "team2_avg_money": team2_econ.average_money,
-            "team2_equipment_value": team2_econ.equipment_value,
-            "team2_buy_type": self.BUY_TYPE_MAP.get(team2_econ.buy_type, 0),
-            "team2_is_eco": int(team2_econ.buy_type == BuyType.ECO),
-            "team2_is_force": int(team2_econ.buy_type == BuyType.FORCE),
-            "team2_is_full": int(team2_econ.buy_type in (BuyType.FULL, BuyType.BONUS)),
+            "team1_side_is_ct": int(side_of("team1", round_num) == "CT"),
+            # Team1 (started CT), then team2 (started T)
+            **self._team_features("team1", team1_econ),
+            **self._team_features("team2", team2_econ),
             # Relative features
             "money_diff": team1_econ.total_money - team2_econ.total_money,
             "equip_diff": team1_econ.equipment_value - team2_econ.equipment_value,
@@ -119,11 +65,45 @@ class RoundFeatureExtractor:
             "team2_score": team2_score,
             "score_diff": team1_score - team2_score,
             # Momentum features
-            "team1_won_prev": int(prev_round_winner == "team1") if prev_round_winner else 0,
-            "team2_won_prev": int(prev_round_winner == "team2") if prev_round_winner else 0,
+            "team1_won_prev": int(previous_winner == "team1"),
+            "team2_won_prev": int(previous_winner == "team2"),
         }
 
-        return features
+    def _team_features(self, team: str, econ: TeamEconomy) -> dict:
+        return {
+            f"{team}_total_money": econ.total_money,
+            f"{team}_avg_money": econ.average_money,
+            f"{team}_equipment_value": econ.equipment_value,
+            f"{team}_buy_type": self.BUY_TYPE_MAP.get(econ.buy_type, 0),
+            f"{team}_is_eco": int(econ.buy_type == BuyType.ECO),
+            f"{team}_is_force": int(econ.buy_type == BuyType.FORCE),
+            f"{team}_is_full": int(econ.buy_type in (BuyType.FULL, BuyType.BONUS)),
+        }
+
+    def _score_before(self, round_num: int) -> tuple[int, int]:
+        """(team1, team2) rounds won before this round. Assumes rounds are in order."""
+        team1_score = 0
+        team2_score = 0
+        for r in self._rounds:
+            if r.round_num >= round_num:
+                break
+            if not r.result:
+                continue
+            if team1_won(r):
+                team1_score += 1
+            else:
+                team2_score += 1
+        return team1_score, team2_score
+
+    def _previous_round_winner(self, round_num: int) -> str | None:
+        """ "team1" or "team2" for the round before, or None if it has no result."""
+        previous = next(
+            (r for r in self._rounds if r.round_num == round_num - 1 and r.result),
+            None,
+        )
+        if previous is None:
+            return None
+        return "team1" if team1_won(previous) else "team2"
 
     def extract_all_rounds(self) -> list[dict]:
         """Extract features for all rounds."""

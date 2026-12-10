@@ -131,64 +131,62 @@ class MapZoneGraph:
             return None
 
         adjacent = self.get_adjacent_zones(current_zone)
-        if not adjacent:
-            return current_zone
-
-        # Compute velocity direction vector and magnitude
         speed = math.sqrt(vel_x**2 + vel_y**2)
-        if speed < 1.0:
-            # Player is nearly stationary — stay in current zone
+        if not adjacent or speed < 1.0:
+            # Nowhere to go, or nearly stationary: stay in the current zone
             return current_zone
 
-        # Normalize velocity direction
-        dir_x = vel_x / speed
-        dir_y = vel_y / speed
-
-        # Get center of current zone
         current_center = self._get_zone_center(current_zone)
         if current_center is None:
-            return adjacent[0] if adjacent else current_zone
+            return adjacent[0]
 
-        # For each adjacent zone, compute dot product between velocity
-        # direction and the direction from current zone to adjacent zone.
-        # Higher dot product = player is heading toward that zone.
+        direction = (vel_x / speed, vel_y / speed)
+        best_zone, best_alignment = self._most_aligned_neighbour(
+            current_center, adjacent, direction
+        )
+        if best_zone is None:
+            return current_zone
+
+        # Velocity doesn't clearly point at any neighbour:
+        # assume a retreat to spawn if one is next door
+        if best_alignment < 0.3:
+            return self._adjacent_spawn(adjacent, is_ct) or best_zone
+        return best_zone
+
+    def _most_aligned_neighbour(
+        self,
+        current_center: tuple[float, float],
+        adjacent: list[str],
+        direction: tuple[float, float],
+    ) -> tuple[str | None, float]:
+        """The adjacent zone whose direction best matches the movement direction.
+
+        Alignment is the cosine between the movement direction and the line from the
+        current zone's centre to the neighbour's centre (1 = straight at it).
+        """
         best_zone = None
-        best_dot = -2.0  # cosine similarity range is [-1, 1]
-
-        for adj_id in adjacent:
-            adj_center = self._get_zone_center(adj_id)
-            if adj_center is None:
+        best_alignment = -2.0  # below the cosine range [-1, 1]
+        for zone_id in adjacent:
+            center = self._get_zone_center(zone_id)
+            if center is None:
                 continue
-
-            # Direction from current zone center to adjacent zone center
-            to_adj_x = adj_center[0] - current_center[0]
-            to_adj_y = adj_center[1] - current_center[1]
-            to_adj_dist = math.sqrt(to_adj_x**2 + to_adj_y**2)
-            if to_adj_dist < 1.0:
+            to_x = center[0] - current_center[0]
+            to_y = center[1] - current_center[1]
+            distance = math.sqrt(to_x**2 + to_y**2)
+            if distance < 1.0:
                 continue
-            to_adj_x /= to_adj_dist
-            to_adj_y /= to_adj_dist
+            alignment = direction[0] * (to_x / distance) + direction[1] * (to_y / distance)
+            if alignment > best_alignment:
+                best_zone, best_alignment = zone_id, alignment
+        return best_zone, best_alignment
 
-            # Dot product: how aligned is velocity with direction to this zone?
-            dot = dir_x * to_adj_x + dir_y * to_adj_y
-            if dot > best_dot:
-                best_dot = dot
-                best_zone = adj_id
-
-        # Territory awareness: bias toward friendly territory if retreating
-        if best_dot < 0.3 and best_zone is not None:
-            # Velocity doesn't strongly align with any adjacent zone.
-            # Check if player is retreating toward spawn
-            for adj_id in adjacent:
-                adj_zone = self.zones.get(adj_id, {})
-                if is_ct and adj_zone.get("is_ct_spawn"):
-                    best_zone = adj_id
-                    break
-                if not is_ct and adj_zone.get("is_t_spawn"):
-                    best_zone = adj_id
-                    break
-
-        return best_zone if best_zone else current_zone
+    def _adjacent_spawn(self, adjacent: list[str], is_ct: bool) -> str | None:
+        """The player's own spawn zone, if it is one of the adjacent zones."""
+        spawn_flag = "is_ct_spawn" if is_ct else "is_t_spawn"
+        for zone_id in adjacent:
+            if self.zones.get(zone_id, {}).get(spawn_flag):
+                return zone_id
+        return None
 
     def _get_zone_center(self, zone_id: str):
         """Get the center coordinates of a zone from map YAML config bounds."""

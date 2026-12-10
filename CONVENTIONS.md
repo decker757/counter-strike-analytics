@@ -30,8 +30,8 @@ time on design. Run the checks before you push (see [Commands](#commands)).
    one shared helper (for example `frontend/src/utils/mapCoordinates.ts`).
 7. **Fail loudly on programmer errors, gracefully on data.** A missing config file is a
    bug, so raise. A demo with a missing round is data, so handle it and log it.
-8. **Leave it cleaner.** When you touch a function on the legacy list (below), split it
-   and remove the file from the list.
+8. **Leave it cleaner.** If you find a long function, split it while you're there,
+   in the same PR or a small follow-up.
 
 ## Backend (Python)
 
@@ -113,14 +113,8 @@ npm run check                        # typecheck + lint + format check
 CI (`.github/workflows/checks.yml`) runs the same checks on every push and pull
 request. A red check blocks merging.
 
-## Known debt
+## No lint exceptions
 
-These files are on the legacy list in `backend/pyproject.toml` (`per-file-ignores`).
-Their long functions predate these conventions. **Don't add new entries.** When you
-change one of these files, split its functions and shrink or remove its entry.
-
-- `src/analysis/economy_analyzer.py`, `src/analysis/match_analyzer.py`
-- `src/ml/datasets.py`, `src/ml/features.py`
-- `src/ml/intent/labels.py`, `model.py`, `rule_predictor.py`, `trainer.py`, `zone_graph.py`
-- `src/parsers/demo_parser.py`, `src/parsers/events.py`
-- `examples/basic_analysis.py`, `examples/full_analysis.py` (long lines only)
+There are no per-file lint exceptions. If a function trips a limit, split it rather
+than adding an ignore. If a rule is genuinely wrong for the whole codebase, change it
+in `pyproject.toml` or `eslint.config.js` with a comment saying why, in its own PR.
