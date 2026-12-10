@@ -1,5 +1,5 @@
 export interface IntentPredictionPoint {
-  horizon: string;   // "+1s" | "+2s" | "+3s"
+  horizon: string; // "+1s" | "+2s" | "+3s"
   tick: number;
   x: number;
   y: number;

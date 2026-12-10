@@ -4,11 +4,12 @@
   min-height: 100vh;
 }
 
-body, html {
+body,
+html {
   margin: 0;
   padding: 0;
   /* Change hidden to auto to allow the scrollbar to appear */
-  overflow-y: auto; 
+  overflow-y: auto;
   background-color: #1a1a1a;
 }
 

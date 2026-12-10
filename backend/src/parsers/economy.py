@@ -1,6 +1,6 @@
 """Economy analysis utilities."""
 
-from src.models import EconomyState, BuyType, RoundState, RoundResult
+from src.models import BuyType, EconomyState, RoundState
 from src.utils.config import get_economy_config
 
 

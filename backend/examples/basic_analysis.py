@@ -13,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.parsers import (
     DemoParser,
-    detect_trade_kills,
-    get_economy_timeline,
     analyze_eco_round_performance,
     calculate_team_spread,
+    detect_trade_kills,
     get_alive_players,
+    get_economy_timeline,
 )
 
 
@@ -44,7 +44,7 @@ def main(demo_path: str):
 
     print(f"Total kills: {len(kills)}")
     print(f"Trade kills: {len(trade_kills)}")
-    print(f"Headshot kills: {len(headshot_kills)} ({100*len(headshot_kills)/len(kills):.1f}%)")
+    print(f"Headshot kills: {len(headshot_kills)} ({100 * len(headshot_kills) / len(kills):.1f}%)")
     print()
 
     # Economy analysis
@@ -54,7 +54,9 @@ def main(demo_path: str):
     timeline = get_economy_timeline(economy, rounds)
     print("Economy Timeline (first 5 rounds):")
     for entry in timeline[:5]:
-        print(f"  Round {entry['round_num']}: CT={entry['ct_buy_type']} vs T={entry['t_buy_type']} -> {entry['winner']}")
+        print(
+            f"  Round {entry['round_num']}: CT={entry['ct_buy_type']} vs T={entry['t_buy_type']} -> {entry['winner']}"
+        )
     print()
 
     # Eco round performance
@@ -62,8 +64,12 @@ def main(demo_path: str):
     t_eco_stats = analyze_eco_round_performance(economy, rounds, "T")
 
     print("Eco Round Performance:")
-    print(f"  CT: {ct_eco_stats['eco_wins']}/{ct_eco_stats['eco_rounds']} eco wins ({100*ct_eco_stats['eco_win_rate']:.0f}%)")
-    print(f"  T:  {t_eco_stats['eco_wins']}/{t_eco_stats['eco_rounds']} eco wins ({100*t_eco_stats['eco_win_rate']:.0f}%)")
+    print(
+        f"  CT: {ct_eco_stats['eco_wins']}/{ct_eco_stats['eco_rounds']} eco wins ({100 * ct_eco_stats['eco_win_rate']:.0f}%)"
+    )
+    print(
+        f"  T:  {t_eco_stats['eco_wins']}/{t_eco_stats['eco_rounds']} eco wins ({100 * t_eco_stats['eco_win_rate']:.0f}%)"
+    )
     print()
 
     # Player positioning sample

@@ -5,16 +5,16 @@ Phase B: IntentTransformer (PyTorch sequence model, trained on demo data)
 Phase C: LLM integration (Ollama-powered explanations and chat)
 """
 
-from .zone_graph import MapZoneGraph
-from .rule_predictor import RuleBasedIntentPredictor
-from .model import IntentTransformer
-from .trainer import IntentTrainer
 from .inference import IntentInference
+from .model import IntentTransformer
+from .rule_predictor import RuleBasedIntentPredictor
+from .trainer import IntentTrainer
+from .zone_graph import MapZoneGraph
 
 __all__ = [
+    "IntentInference",
+    "IntentTrainer",
+    "IntentTransformer",
     "MapZoneGraph",
     "RuleBasedIntentPredictor",
-    "IntentTransformer",
-    "IntentTrainer",
-    "IntentInference",
 ]

@@ -5,21 +5,18 @@ trains the IntentTransformer, and saves/loads checkpoints.
 """
 
 import hashlib
-import math
 import time
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
-from .features import IntentFeatureExtractor, FEATURE_DIM
+from .features import FEATURE_DIM, IntentFeatureExtractor
 from .labels import IntentLabeler
 from .model import IntentTransformer
-
 
 # Default checkpoint directory
 DEFAULT_MODEL_DIR = Path(__file__).parent.parent.parent.parent / "data" / "models"
@@ -84,7 +81,7 @@ class IntentTrainer:
         self.batch_size = batch_size
         self.val_split = val_split
 
-        self.demo_hash: Optional[str] = None
+        self.demo_hash: str | None = None
         self.feature_cols: list[str] = []
 
     def prepare_data(
@@ -146,18 +143,12 @@ class IntentTrainer:
             samples["action_labels"][val_indices],
         )
 
-        train_loader = DataLoader(
-            train_dataset, batch_size=self.batch_size, shuffle=True
-        )
-        val_loader = DataLoader(
-            val_dataset, batch_size=self.batch_size, shuffle=False
-        )
+        train_loader = DataLoader(train_dataset, batch_size=self.batch_size, shuffle=True)
+        val_loader = DataLoader(val_dataset, batch_size=self.batch_size, shuffle=False)
 
         return train_loader, val_loader
 
-    def _generate_samples(
-        self, df: pd.DataFrame
-    ) -> dict[str, np.ndarray]:
+    def _generate_samples(self, df: pd.DataFrame) -> dict[str, np.ndarray]:
         """Extract training samples from preprocessed DataFrame.
 
         Args:
@@ -196,9 +187,7 @@ class IntentTrainer:
                     continue
 
                 # Build feature sequence
-                seq = self._build_sequence_array(
-                    player_df, feat_cols, tick, self.seq_len
-                )
+                seq = self._build_sequence_array(player_df, feat_cols, tick, self.seq_len)
                 if seq is None:
                     continue
 
@@ -229,7 +218,7 @@ class IntentTrainer:
         feat_cols: list[str],
         tick: int,
         window: int,
-    ) -> Optional[np.ndarray]:
+    ) -> np.ndarray | None:
         """Build a (window, features) array for one player at one tick."""
         player_sorted = player_df.sort_values("tick")
         idx = player_sorted["tick"].searchsorted(tick)
@@ -286,9 +275,7 @@ class IntentTrainer:
         pos_criterion = nn.MSELoss()
         action_criterion = nn.CrossEntropyLoss()
 
-        optimizer = torch.optim.AdamW(
-            model.parameters(), lr=lr, weight_decay=weight_decay
-        )
+        optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="min", factor=0.5, patience=4
         )
@@ -355,7 +342,7 @@ class IntentTrainer:
 
             if verbose and (epoch % 5 == 0 or epoch == epochs - 1):
                 print(
-                    f"Epoch {epoch+1:2d}/{epochs} | "
+                    f"Epoch {epoch + 1:2d}/{epochs} | "
                     f"train_loss: {avg_train_loss:.4f} | "
                     f"val_loss: {avg_val_loss:.4f} | "
                     f"pos_mae: {avg_pos_mae:.2f} units"
@@ -367,15 +354,15 @@ class IntentTrainer:
                 best_epoch = epoch
                 epochs_no_improve = 0
                 # Save best model state
-                self._best_state = {
-                    k: v.cpu().clone() for k, v in model.state_dict().items()
-                }
+                self._best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
             else:
                 epochs_no_improve += 1
                 if epochs_no_improve >= patience:
                     if verbose:
-                        print(f"Early stopping at epoch {epoch+1} "
-                              f"(best: epoch {best_epoch+1}, val_loss={best_val_loss:.4f})")
+                        print(
+                            f"Early stopping at epoch {epoch + 1} "
+                            f"(best: epoch {best_epoch + 1}, val_loss={best_val_loss:.4f})"
+                        )
                     break
 
         # Restore best model
@@ -392,8 +379,9 @@ class IntentTrainer:
         }
 
         if verbose:
-            print(f"\nTraining complete. Best val_loss: {best_val_loss:.4f} "
-                  f"(epoch {best_epoch+1})")
+            print(
+                f"\nTraining complete. Best val_loss: {best_val_loss:.4f} (epoch {best_epoch + 1})"
+            )
 
         return model, metrics
 
@@ -438,7 +426,7 @@ class IntentTrainer:
     def load_checkpoint(
         path: str | Path,
         device: str = "cpu",
-    ) -> Optional[IntentTransformer]:
+    ) -> IntentTransformer | None:
         """Load a saved model checkpoint.
 
         Args:

@@ -1,8 +1,8 @@
 """Economy analysis module for buy patterns and economic tendencies."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from src.models import RoundState, EconomyState, BuyType
+from src.models import BuyType, EconomyState, RoundState
 from src.parsers import DemoParser
 
 
@@ -49,7 +49,9 @@ class BuyPatternStats:
 
     @property
     def full_buy_win_rate(self) -> float:
-        return (self.full_buy_wins / self.full_buy_rounds * 100) if self.full_buy_rounds > 0 else 0.0
+        return (
+            (self.full_buy_wins / self.full_buy_rounds * 100) if self.full_buy_rounds > 0 else 0.0
+        )
 
 
 @dataclass
@@ -191,25 +193,29 @@ class EconomyAnalyzer:
 
                 # Detect reset (high to low)
                 if prev_avg > 3500 and current_avg < eco_threshold:
-                    swings.append(EconomicSwing(
-                        round_num=r.round_num,
-                        team=team,
-                        swing_type="reset",
-                        money_before=int(prev_avg),
-                        money_after=int(current_avg),
-                        description=f"{team_label} was economically reset",
-                    ))
+                    swings.append(
+                        EconomicSwing(
+                            round_num=r.round_num,
+                            team=team,
+                            swing_type="reset",
+                            money_before=int(prev_avg),
+                            money_after=int(current_avg),
+                            description=f"{team_label} was economically reset",
+                        )
+                    )
 
                 # Detect recovery (low to high)
                 elif prev_avg < eco_threshold and current_avg > 3500:
-                    swings.append(EconomicSwing(
-                        round_num=r.round_num,
-                        team=team,
-                        swing_type="recovery",
-                        money_before=int(prev_avg),
-                        money_after=int(current_avg),
-                        description=f"{team_label} recovered economy to full buy",
-                    ))
+                    swings.append(
+                        EconomicSwing(
+                            round_num=r.round_num,
+                            team=team,
+                            swing_type="recovery",
+                            money_before=int(prev_avg),
+                            money_after=int(current_avg),
+                            description=f"{team_label} recovered economy to full buy",
+                        )
+                    )
 
                 prev_economy[team] = current_avg
 
@@ -274,8 +280,16 @@ class EconomyAnalyzer:
             is_first_half = round_num <= 12
 
             team1_side = "CT" if is_first_half else "T"
-            team1_money = economy.ct_economy.total_money if team1_side == "CT" else economy.t_economy.total_money
-            team2_money = economy.t_economy.total_money if team1_side == "CT" else economy.ct_economy.total_money
+            team1_money = (
+                economy.ct_economy.total_money
+                if team1_side == "CT"
+                else economy.t_economy.total_money
+            )
+            team2_money = (
+                economy.t_economy.total_money
+                if team1_side == "CT"
+                else economy.ct_economy.total_money
+            )
 
             diff = team1_money - team2_money
             diffs.append((round_num, diff))
@@ -395,8 +409,16 @@ class EconomyAnalyzer:
             else:
                 current_side = "T" if is_first_half else "CT"
 
-            team_money = economy.ct_economy.total_money if current_side == "CT" else economy.t_economy.total_money
-            opp_money = economy.t_economy.total_money if current_side == "CT" else economy.ct_economy.total_money
+            team_money = (
+                economy.ct_economy.total_money
+                if current_side == "CT"
+                else economy.t_economy.total_money
+            )
+            opp_money = (
+                economy.t_economy.total_money
+                if current_side == "CT"
+                else economy.ct_economy.total_money
+            )
 
             diff = team_money - opp_money
 
@@ -425,7 +447,9 @@ class EconomyAnalyzer:
 
         # Calculate win rates
         for bucket in buckets.values():
-            bucket["win_rate"] = (bucket["wins"] / bucket["total"] * 100) if bucket["total"] > 0 else 0
+            bucket["win_rate"] = (
+                (bucket["wins"] / bucket["total"] * 100) if bucket["total"] > 0 else 0
+            )
 
         return buckets
 

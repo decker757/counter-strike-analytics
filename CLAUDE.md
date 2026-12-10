@@ -2,13 +2,19 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+**Follow [CONVENTIONS.md](CONVENTIONS.md).** Readable beats clever. Before finishing a change, run the checks for every side you touched, and leave them passing:
+- Backend: `ruff format . && ruff check . && python -m pytest`
+- Frontend: `npm run check`
+
 ## Commands
 
 ### Backend (Python)
 ```bash
 cd backend
-pip install -r requirements.txt                          # install deps
+pip install -r requirements-dev.txt                       # install deps + ruff/pytest
 python examples/position_analysis.py <path/to/demo.dem>   # start API server on :8000
+ruff format . && ruff check .                             # format + lint (config: pyproject.toml)
+python -m pytest                                          # tests in backend/tests
 ```
 
 ### Frontend (React + TypeScript + Vite)
@@ -17,7 +23,8 @@ cd frontend
 npm install                                               # install deps
 npm run dev                                               # dev server on :5173
 npm run build                                             # production build (tsc + vite)
-npx tsc -p tsconfig.app.json --noEmit                     # type-check only
+npm run check                                             # typecheck + ESLint + Prettier check
+npm run format                                            # apply Prettier
 ```
 
 ### Run the visual analysis app

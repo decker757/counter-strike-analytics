@@ -6,7 +6,6 @@ Generates training labels from trajectory geometry WITHOUT manual labeling:
 """
 
 import math
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -27,14 +26,17 @@ class IntentLabeler:
     NUM_ACTIONS = 4
 
     # Classification thresholds (game units at CS2 scale)
-    HOLDING_MAX_DISPLACEMENT = 100    # max displacement in 2s to be "holding"
-    PUSHING_MIN_DISPLACEMENT = 200    # min displacement toward enemy to be "pushing"
+    HOLDING_MAX_DISPLACEMENT = 100  # max displacement in 2s to be "holding"
+    PUSHING_MIN_DISPLACEMENT = 200  # min displacement toward enemy to be "pushing"
     FALLING_BACK_MIN_DISPLACEMENT = 150  # min displacement toward own spawn
     ROTATING_ANGLE_MIN = math.radians(60)  # min direction change for rotation
     ROTATING_MIN_DISPLACEMENT = 250
 
-    def __init__(self, ct_spawn_center: tuple[float, float] = (1800, 2200),
-                 t_spawn_center: tuple[float, float] = (-50, -750)):
+    def __init__(
+        self,
+        ct_spawn_center: tuple[float, float] = (1800, 2200),
+        t_spawn_center: tuple[float, float] = (-50, -750),
+    ):
         """Initialize with spawn zone centers for territory awareness.
 
         Args:
@@ -49,7 +51,7 @@ class IntentLabeler:
         player_df: pd.DataFrame,
         tick: int,
         tickrate: int = 64,
-    ) -> Optional[np.ndarray]:
+    ) -> np.ndarray | None:
         """Compute future position deltas as regression targets.
 
         Args:
@@ -178,7 +180,11 @@ class IntentLabeler:
         return self.ACTION_HOLDING
 
     def _moving_toward(
-        self, cx: float, cy: float, fx: float, fy: float,
+        self,
+        cx: float,
+        cy: float,
+        fx: float,
+        fy: float,
         target: tuple[float, float],
     ) -> bool:
         """Check if movement from (cx,cy) to (fx,fy) is toward a target point."""
@@ -193,7 +199,7 @@ class IntentLabeler:
         tick: int,
         is_ct: bool,
         tickrate: int = 64,
-    ) -> Optional[dict]:
+    ) -> dict | None:
         """Generate a complete training sample at a given tick.
 
         Args:

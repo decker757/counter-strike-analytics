@@ -5,6 +5,12 @@ interface ChatMessage {
   content: string;
 }
 
+const MESSAGE_BACKGROUNDS: Record<ChatMessage["role"], string> = {
+  user: "#2196F3",
+  assistant: "rgba(255,255,255,0.1)",
+  system: "rgba(255,255,255,0.05)",
+};
+
 interface ChatPanelProps {
   currentTick: number;
   visible: boolean;
@@ -15,7 +21,8 @@ export default function ChatPanel({ currentTick, visible, onClose }: ChatPanelPr
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "system",
-      content: "AI Coach ready. Ask me about the match, or click 'Explain' to analyze the current moment.",
+      content:
+        "AI Coach ready. Ask me about the match, or click 'Explain' to analyze the current moment.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -71,10 +78,7 @@ export default function ChatPanel({ currentTick, visible, onClose }: ChatPanelPr
         ]);
         setLlmAvailable(false);
       } else if (data.text) {
-        setMessages((prev) => [
-          ...prev,
-          { role: "assistant", content: data.text },
-        ]);
+        setMessages((prev) => [...prev, { role: "assistant", content: data.text }]);
       }
     } catch (e) {
       setMessages((prev) => [
@@ -165,9 +169,7 @@ export default function ChatPanel({ currentTick, visible, onClose }: ChatPanelPr
         <span>
           🤖 AI Coach
           {llmAvailable === false && (
-            <span style={{ fontSize: 11, color: "#ff9800", marginLeft: 8 }}>
-              (offline)
-            </span>
+            <span style={{ fontSize: 11, color: "#ff9800", marginLeft: 8 }}>(offline)</span>
           )}
         </span>
         <button
@@ -205,12 +207,7 @@ export default function ChatPanel({ currentTick, visible, onClose }: ChatPanelPr
               maxWidth: "85%",
               padding: "8px 12px",
               borderRadius: 8,
-              background:
-                msg.role === "user"
-                  ? "#2196F3"
-                  : msg.role === "system"
-                  ? "rgba(255,255,255,0.05)"
-                  : "rgba(255,255,255,0.1)",
+              background: MESSAGE_BACKGROUNDS[msg.role],
               color: msg.role === "user" ? "#fff" : "#ddd",
               fontSize: 12,
               lineHeight: 1.5,
@@ -222,9 +219,7 @@ export default function ChatPanel({ currentTick, visible, onClose }: ChatPanelPr
           </div>
         ))}
         {loading && (
-          <div style={{ color: "#888", fontSize: 12, fontStyle: "italic" }}>
-            Thinking...
-          </div>
+          <div style={{ color: "#888", fontSize: 12, fontStyle: "italic" }}>Thinking...</div>
         )}
         <div ref={messagesEndRef} />
       </div>

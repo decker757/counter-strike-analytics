@@ -7,7 +7,6 @@ by returning structured error/status responses rather than crashing.
 
 import json
 import time
-from typing import Optional
 
 
 class LLMClient:
@@ -31,7 +30,7 @@ class LLMClient:
         """
         self.model = model or self.DEFAULT_MODEL
         self.host = host
-        self._available: Optional[bool] = None
+        self._available: bool | None = None
 
     def is_available(self) -> bool:
         """Check if Ollama server is running and model is available.
@@ -44,16 +43,14 @@ class LLMClient:
 
         try:
             import urllib.request
+
             req = urllib.request.Request(f"{self.host}/api/tags")
             with urllib.request.urlopen(req, timeout=5) as resp:
                 data = json.loads(resp.read())
                 models = [m["name"] for m in data.get("models", [])]
                 # Check if our model (or a close match) is available
                 model_base = self.model.split(":")[0]
-                self._available = any(
-                    m.startswith(model_base) or m == self.model
-                    for m in models
-                )
+                self._available = any(m.startswith(model_base) or m == self.model for m in models)
                 if not self._available:
                     print(f"Model {self.model} not found in Ollama. Available: {models}")
         except Exception as e:
@@ -94,16 +91,18 @@ class LLMClient:
         try:
             import urllib.request
 
-            body = json.dumps({
-                "model": self.model,
-                "prompt": prompt,
-                "system": system,
-                "stream": False,
-                "options": {
-                    "num_predict": max_tokens,
-                    "temperature": temperature,
-                },
-            }).encode("utf-8")
+            body = json.dumps(
+                {
+                    "model": self.model,
+                    "prompt": prompt,
+                    "system": system,
+                    "stream": False,
+                    "options": {
+                        "num_predict": max_tokens,
+                        "temperature": temperature,
+                    },
+                }
+            ).encode("utf-8")
 
             req = urllib.request.Request(
                 f"{self.host}/api/generate",
@@ -155,15 +154,17 @@ class LLMClient:
         try:
             import urllib.request
 
-            body = json.dumps({
-                "model": self.model,
-                "messages": messages,
-                "stream": False,
-                "options": {
-                    "num_predict": max_tokens,
-                    "temperature": temperature,
-                },
-            }).encode("utf-8")
+            body = json.dumps(
+                {
+                    "model": self.model,
+                    "messages": messages,
+                    "stream": False,
+                    "options": {
+                        "num_predict": max_tokens,
+                        "temperature": temperature,
+                    },
+                }
+            ).encode("utf-8")
 
             req = urllib.request.Request(
                 f"{self.host}/api/chat",

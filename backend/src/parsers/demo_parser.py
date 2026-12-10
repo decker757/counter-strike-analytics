@@ -1,23 +1,24 @@
 """Main demo parser wrapper around demoparser2."""
 
 from pathlib import Path
+from typing import ClassVar
 
 import pandas as pd
 from demoparser2 import DemoParser as DemoParser2
 
 from src.models import (
-    Match,
-    Team,
-    RoundState,
-    RoundResult,
-    RoundEndReason,
-    PlayerState,
-    PlayerFrame,
-    Kill,
     BombEvent,
-    EconomyState,
-    TeamEconomy,
     BuyType,
+    EconomyState,
+    Kill,
+    Match,
+    PlayerFrame,
+    PlayerState,
+    RoundEndReason,
+    RoundResult,
+    RoundState,
+    Team,
+    TeamEconomy,
 )
 from src.utils.config import get_economy_config
 
@@ -26,7 +27,7 @@ class DemoParser:
     """High-level interface for parsing CS2 demo files."""
 
     # Fields to extract for player state
-    PLAYER_FIELDS = [
+    PLAYER_FIELDS: ClassVar[list[str]] = [
         "tick",
         "steamid",
         "name",
@@ -192,7 +193,9 @@ class DemoParser:
             kill = Kill(
                 tick=tick,
                 round_num=round_num,
-                attacker_steamid=str(row.get("attacker_steamid")) if pd.notna(row.get("attacker_steamid")) else None,
+                attacker_steamid=str(row.get("attacker_steamid"))
+                if pd.notna(row.get("attacker_steamid"))
+                else None,
                 attacker_name=row.get("attacker_name"),
                 attacker_team=self._normalize_team(row.get("attacker_team_name")),
                 victim_steamid=str(row["user_steamid"]),
@@ -207,7 +210,9 @@ class DemoParser:
                 noscope=bool(row.get("noscope", False)),
                 thrusmoke=bool(row.get("thrusmoke", False)),
                 attackerblind=bool(row.get("attackerblind", False)),
-                assister_steamid=str(row.get("assister_steamid")) if pd.notna(row.get("assister_steamid")) else None,
+                assister_steamid=str(row.get("assister_steamid"))
+                if pd.notna(row.get("assister_steamid"))
+                else None,
                 assister_name=row.get("assister_name"),
                 flash_assist=bool(row.get("assistedflash", False)),
             )
@@ -371,8 +376,12 @@ class DemoParser:
             ct_data = df[df["team_name"].str.upper().str.contains("CT", na=False)]
             t_data = df[~df["team_name"].str.upper().str.contains("CT", na=False)]
 
-            ct_money = {str(row["steamid"]): int(row["start_balance"]) for _, row in ct_data.iterrows()}
-            t_money = {str(row["steamid"]): int(row["start_balance"]) for _, row in t_data.iterrows()}
+            ct_money = {
+                str(row["steamid"]): int(row["start_balance"]) for _, row in ct_data.iterrows()
+            }
+            t_money = {
+                str(row["steamid"]): int(row["start_balance"]) for _, row in t_data.iterrows()
+            }
 
             ct_equip = int(ct_data["current_equip_value"].sum()) if len(ct_data) > 0 else 0
             t_equip = int(t_data["current_equip_value"].sum()) if len(t_data) > 0 else 0

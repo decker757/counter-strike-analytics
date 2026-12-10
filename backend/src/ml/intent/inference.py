@@ -7,15 +7,15 @@ Supports both ML and rule-based prediction modes.
 
 import time
 from pathlib import Path
-from typing import Optional
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
 import torch
 
-from .features import IntentFeatureExtractor, FEATURE_DIM
-from .trainer import IntentTrainer, DEFAULT_MODEL_DIR
+from .features import IntentFeatureExtractor
 from .model import IntentTransformer
+from .trainer import DEFAULT_MODEL_DIR, IntentTrainer
 
 
 class IntentInference:
@@ -28,7 +28,7 @@ class IntentInference:
     """
 
     # Action class names (must match IntentLabeler)
-    ACTION_NAMES = ["holding", "pushing", "rotating", "falling_back"]
+    ACTION_NAMES: ClassVar[list[str]] = ["holding", "pushing", "rotating", "falling_back"]
 
     def __init__(self, demo_path: str | Path):
         """Initialize inference engine.
@@ -40,8 +40,8 @@ class IntentInference:
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
 
         # Lazy-initialized state
-        self._model: Optional[IntentTransformer] = None
-        self._df: Optional[pd.DataFrame] = None
+        self._model: IntentTransformer | None = None
+        self._df: pd.DataFrame | None = None
         self._feature_cols: list[str] = []
         self._is_trained = False
         self._training_time: float = 0.0
@@ -80,9 +80,7 @@ class IntentInference:
         )
 
         try:
-            self._model, self._training_metrics = trainer.train(
-                epochs=30, verbose=True
-            )
+            self._model, self._training_metrics = trainer.train(epochs=30, verbose=True)
             self._feature_cols = trainer.feature_cols
             self._training_time = time.time() - t0
             self._is_trained = True
@@ -104,9 +102,10 @@ class IntentInference:
         self._df = extractor.preprocess(raw_df)
         self._feature_cols = [c for c in self._df.columns if c.startswith("feat_")]
 
-    def _get_checkpoint_path(self) -> Optional[Path]:
+    def _get_checkpoint_path(self) -> Path | None:
         """Get expected checkpoint path for this demo."""
         import hashlib
+
         try:
             with open(self.demo_path, "rb") as f:
                 file_head = f.read(65536)
@@ -115,7 +114,7 @@ class IntentInference:
         except Exception:
             return None
 
-    def predict(self, tick: int, df: Optional[pd.DataFrame] = None) -> dict:
+    def predict(self, tick: int, df: pd.DataFrame | None = None) -> dict:
         """Predict intent for all alive players at a given tick.
 
         Args:
@@ -137,7 +136,7 @@ class IntentInference:
         if tick_data.empty:
             return {"tick": tick, "players": []}
 
-        alive = tick_data[tick_data["is_alive"] == True]
+        alive = tick_data[tick_data["is_alive"].eq(True)]
         if alive.empty:
             return {"tick": tick, "players": []}
 
@@ -187,14 +186,16 @@ class IntentInference:
             features = features[-32:]
 
             sequences.append(features)
-            players_info.append({
-                "steamid": steamid,
-                "name": player.get("name", "Unknown"),
-                "team": "CT" if player.get("team_name") == "CT" else "T",
-                "x": float(player["X"]),
-                "y": float(player["Y"]),
-                "z": float(player.get("Z", 0)),
-            })
+            players_info.append(
+                {
+                    "steamid": steamid,
+                    "name": player.get("name", "Unknown"),
+                    "team": "CT" if player.get("team_name") == "CT" else "T",
+                    "x": float(player["X"]),
+                    "y": float(player["Y"]),
+                    "z": float(player.get("Z", 0)),
+                }
+            )
 
         if not sequences:
             return []
@@ -215,13 +216,15 @@ class IntentInference:
             # Build predicted path from deltas
             pred_path = []
             for j, (label, h) in enumerate(horizons):
-                pred_path.append({
-                    "horizon": label,
-                    "tick": tick + h,
-                    "x": round(info["x"] + float(pos_deltas[i, j * 3]), 1),
-                    "y": round(info["y"] + float(pos_deltas[i, j * 3 + 1]), 1),
-                    "z": round(info["z"] + float(pos_deltas[i, j * 3 + 2]), 1),
-                })
+                pred_path.append(
+                    {
+                        "horizon": label,
+                        "tick": tick + h,
+                        "x": round(info["x"] + float(pos_deltas[i, j * 3]), 1),
+                        "y": round(info["y"] + float(pos_deltas[i, j * 3 + 1]), 1),
+                        "z": round(info["z"] + float(pos_deltas[i, j * 3 + 2]), 1),
+                    }
+                )
 
             # Action probabilities
             action_idx = int(np.argmax(action_probs[i]))
@@ -230,18 +233,20 @@ class IntentInference:
                 for k in range(len(self.ACTION_NAMES))
             }
 
-            results.append({
-                "steamid": info["steamid"],
-                "name": info["name"],
-                "team": info["team"],
-                "current_position": {"x": info["x"], "y": info["y"], "z": info["z"]},
-                "predictions": pred_path,
-                "action": self.ACTION_NAMES[action_idx],
-                "action_probs": probs_dict,
-                "confidence": round(float(confidence[i]), 2),
-                "current_zone": None,
-                "predicted_zone": None,
-            })
+            results.append(
+                {
+                    "steamid": info["steamid"],
+                    "name": info["name"],
+                    "team": info["team"],
+                    "current_position": {"x": info["x"], "y": info["y"], "z": info["z"]},
+                    "predictions": pred_path,
+                    "action": self.ACTION_NAMES[action_idx],
+                    "action_probs": probs_dict,
+                    "confidence": round(float(confidence[i]), 2),
+                    "current_zone": None,
+                    "predicted_zone": None,
+                }
+            )
 
         return results
 
@@ -270,26 +275,35 @@ class IntentInference:
             pred_path = []
             for h_label, h in [("+1s", tickrate), ("+2s", tickrate * 2), ("+3s", tickrate * 3)]:
                 damping = 1.0 - (h / (tickrate * 3)) * 0.5
-                pred_path.append({
-                    "horizon": h_label,
-                    "tick": tick + h,
-                    "x": round(x + vel_x * h * damping, 1),
-                    "y": round(y + vel_y * h * damping, 1),
-                    "z": round(z, 1),
-                })
+                pred_path.append(
+                    {
+                        "horizon": h_label,
+                        "tick": tick + h,
+                        "x": round(x + vel_x * h * damping, 1),
+                        "y": round(y + vel_y * h * damping, 1),
+                        "z": round(z, 1),
+                    }
+                )
 
-            results.append({
-                "steamid": steamid,
-                "name": player.get("name", "Unknown"),
-                "team": "CT" if player.get("team_name") == "CT" else "T",
-                "current_position": {"x": x, "y": y, "z": z},
-                "predictions": pred_path,
-                "action": "holding",
-                "action_probs": {"holding": 0.7, "pushing": 0.1, "rotating": 0.1, "falling_back": 0.1},
-                "confidence": 0.3,
-                "current_zone": None,
-                "predicted_zone": None,
-            })
+            results.append(
+                {
+                    "steamid": steamid,
+                    "name": player.get("name", "Unknown"),
+                    "team": "CT" if player.get("team_name") == "CT" else "T",
+                    "current_position": {"x": x, "y": y, "z": z},
+                    "predictions": pred_path,
+                    "action": "holding",
+                    "action_probs": {
+                        "holding": 0.7,
+                        "pushing": 0.1,
+                        "rotating": 0.1,
+                        "falling_back": 0.1,
+                    },
+                    "confidence": 0.3,
+                    "current_zone": None,
+                    "predicted_zone": None,
+                }
+            )
 
         return results
 
@@ -313,5 +327,5 @@ class IntentInference:
                 "mode": "ml",
                 "status": "not_trained",
                 "message": "ML model not yet trained. Call initialize() or "
-                           "make a prediction request to trigger training.",
+                "make a prediction request to trigger training.",
             }

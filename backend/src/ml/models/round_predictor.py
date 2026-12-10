@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
@@ -15,7 +16,6 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.preprocessing import StandardScaler
-import joblib
 
 
 @dataclass
@@ -50,7 +50,7 @@ class RoundPredictor:
     """Predict round outcomes based on economy and game state."""
 
     # Features used for prediction (in order)
-    FEATURE_COLUMNS = [
+    FEATURE_COLUMNS: ClassVar[list[str]] = [
         "round_num",
         "is_first_half",
         "is_pistol",
@@ -80,7 +80,7 @@ class RoundPredictor:
         "team2_won_prev",
     ]
 
-    MODEL_TYPES = {
+    MODEL_TYPES: ClassVar[dict] = {
         "logistic": LogisticRegression,
         "random_forest": RandomForestClassifier,
         "gradient_boosting": GradientBoostingClassifier,
@@ -94,7 +94,9 @@ class RoundPredictor:
             model_type: One of 'logistic', 'random_forest', 'gradient_boosting'
         """
         if model_type not in self.MODEL_TYPES:
-            raise ValueError(f"Unknown model type: {model_type}. Choose from {list(self.MODEL_TYPES.keys())}")
+            raise ValueError(
+                f"Unknown model type: {model_type}. Choose from {list(self.MODEL_TYPES.keys())}"
+            )
 
         self.model_type = model_type
         self.model = None
@@ -157,8 +159,8 @@ class RoundPredictor:
 
         if verbose:
             print(f"Trained {self.model_type} model on {len(y)} rounds")
-            print(f"  Team1 wins: {sum(y)} ({sum(y)/len(y)*100:.1f}%)")
-            print(f"  Team2 wins: {len(y)-sum(y)} ({(len(y)-sum(y))/len(y)*100:.1f}%)")
+            print(f"  Team1 wins: {sum(y)} ({sum(y) / len(y) * 100:.1f}%)")
+            print(f"  Team2 wins: {len(y) - sum(y)} ({(len(y) - sum(y)) / len(y) * 100:.1f}%)")
 
         return self
 
@@ -262,7 +264,7 @@ class RoundPredictor:
         else:
             return None
 
-        return dict(zip(self.FEATURE_COLUMNS, importance))
+        return dict(zip(self.FEATURE_COLUMNS, importance, strict=False))
 
     def get_top_features(self, n: int = 10) -> list[tuple[str, float]]:
         """Get top N most important features."""
@@ -332,9 +334,7 @@ def train_and_evaluate(
     print(f"\nDataset: {len(dataset)} rounds from {len(demo_paths)} demos")
 
     # Split data
-    train_data, test_data = dataset.train_test_split(
-        test_size=test_size, by_demo=True
-    )
+    train_data, test_data = dataset.train_test_split(test_size=test_size, by_demo=True)
     print(f"Train: {len(train_data)} rounds")
     print(f"Test: {len(test_data)} rounds")
 

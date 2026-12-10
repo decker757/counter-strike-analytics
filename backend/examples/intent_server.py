@@ -30,8 +30,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # routes on the global FastAPI app object from position_analysis.py.
 # The import also triggers position_analysis.py's module-level code,
 # creating the global `app` and initializing `df = pd.DataFrame()`.
-import examples.intent_routes as intent_routes  # noqa: F401 — side-effect import
-import examples.llm_routes as llm_routes  # noqa: F401 — side-effect import
+from examples import (
+    intent_routes,
+    llm_routes,  # noqa: F401 — side-effect import
+)
 
 # Step 2: Import load_and_start from position_analysis.
 # By this point, the app object exists and has all routes registered

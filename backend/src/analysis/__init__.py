@@ -1,5 +1,12 @@
 """Analysis modules for match insights."""
 
+from .economy_analyzer import (
+    BuyPatternStats,
+    EconomicSwing,
+    EconomyAnalyzer,
+    EconomySummary,
+    analyze_economy,
+)
 from .match_analyzer import (
     MatchAnalyzer,
     MatchSummary,
@@ -7,23 +14,16 @@ from .match_analyzer import (
     TeamStats,
     analyze_match,
 )
-from .economy_analyzer import (
-    EconomyAnalyzer,
-    EconomySummary,
-    BuyPatternStats,
-    EconomicSwing,
-    analyze_economy,
-)
 
 __all__ = [
+    "BuyPatternStats",
+    "EconomicSwing",
+    "EconomyAnalyzer",
+    "EconomySummary",
     "MatchAnalyzer",
     "MatchSummary",
     "PlayerStats",
     "TeamStats",
-    "analyze_match",
-    "EconomyAnalyzer",
-    "EconomySummary",
-    "BuyPatternStats",
-    "EconomicSwing",
     "analyze_economy",
+    "analyze_match",
 ]

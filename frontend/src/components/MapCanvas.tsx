@@ -27,17 +27,24 @@ const MAP_CONFIG: Record<string, MapBounds> = {
     maxX: 2664,
     minY: -769,
     maxY: 3514,
-  }
+  },
 };
 
 type MapResponse = {
-    map_name: keyof typeof mapImages;
+  map_name: keyof typeof mapImages;
 };
 
 const mapImages = {
   inferno,
   dust2,
 };
+
+/** Single rounds are sparse, so sample them densely; all-rounds data is huge, so thin it out. */
+function heatmapSampleRate(selectedRound: number, selectedPlayer: string): number {
+  if (selectedRound > 0) return 8;
+  if (selectedPlayer) return 64;
+  return 128;
+}
 
 interface MapCanvasProps {
   currentTick: number;
@@ -48,7 +55,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
   const [mapImage, setMapImage] = useState<HTMLImageElement | null>(null);
   const [dimensions, setDimensions] = useState({
     width: window.innerWidth,
-    height: window.innerHeight
+    height: window.innerHeight,
   });
   const [activeMapBounds, setActiveMapBounds] = useState<MapBounds>(MAP_CONFIG.inferno);
 
@@ -66,24 +73,24 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
   //Map loading hook
   useEffect(() => {
     async function loadMap() {
-        const response = await fetch("http://localhost:8000/api/map");
-        const data: MapResponse = await response.json();
+      const response = await fetch("http://localhost:8000/api/map");
+      const data: MapResponse = await response.json();
 
-        // Strip "de_" prefix from map name (e.g. "de_inferno" → "inferno")
-        const mapKey = data.map_name.replace(/^de_/, "") as keyof typeof mapImages;
+      // Strip "de_" prefix from map name (e.g. "de_inferno" → "inferno")
+      const mapKey = data.map_name.replace(/^de_/, "") as keyof typeof mapImages;
 
-        // Set active map bounds based on loaded map
-        const bounds = MAP_CONFIG[mapKey];
-        if (bounds) {
-          setActiveMapBounds(bounds);
-        }
+      // Set active map bounds based on loaded map
+      const bounds = MAP_CONFIG[mapKey];
+      if (bounds) {
+        setActiveMapBounds(bounds);
+      }
 
-        const img = new window.Image();
-        img.src = mapImages[mapKey];
+      const img = new window.Image();
+      img.src = mapImages[mapKey];
 
-        img.onload = () => {
-            setMapImage(img);
-        };
+      img.onload = () => {
+        setMapImage(img);
+      };
     }
     loadMap();
   }, []);
@@ -120,7 +127,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
   useEffect(() => {
     async function fetchHeatmap() {
       try {
-        const sampleRate = selectedRound > 0 ? 8 : (selectedPlayer ? 64 : 128);
+        const sampleRate = heatmapSampleRate(selectedRound, selectedPlayer);
         const params = new URLSearchParams();
         if (selectedPlayer) params.set("steamid", selectedPlayer);
         if (selectedTeam) params.set("team", selectedTeam);
@@ -128,10 +135,8 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
         params.set("sample_rate", String(sampleRate));
 
         const url = `http://localhost:8000/api/heatmap?${params.toString()}`;
-        console.log("Fetching heatmap:", url);
         const response = await fetch(url);
         const data: HeatmapData = await response.json();
-        console.log("Heatmap data received:", data.steamid, "team:", data.team, "round:", data.round_num, "positions:", data.positions?.length);
         setHeatmapPositions(data.positions || []);
       } catch (error) {
         console.error("Error fetching heatmap data:", error);
@@ -145,19 +150,19 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
     const handleResize = () => {
       setDimensions({
         width: window.innerWidth,
-        height: window.innerHeight
+        height: window.innerHeight,
       });
     };
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
   //data fetching hook
   useEffect(() => {
     const fetchTickData = async () => {
-      if (Number.isInteger(currentTick) == false || currentTick % 2 != 0) {
-        return
+      if (!Number.isInteger(currentTick) || currentTick % 2 !== 0) {
+        return;
       }
       try {
         const response = await fetch(`http://localhost:8000/api/state/${currentTick}`);
@@ -187,7 +192,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
     return {
       scale,
       width: mapImage.width * scale,
-      height: mapImage.height * scale
+      height: mapImage.height * scale,
     };
   };
 
@@ -205,8 +210,8 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
 
     const offsetX = (dimensions.width - width) / 2;
 
-    const canvasX = (gameXnorm / xcoorperpixel) + offsetX;
-    const canvasY = (gameYnorm / ycoorperpixel);
+    const canvasX = gameXnorm / xcoorperpixel + offsetX;
+    const canvasY = gameYnorm / ycoorperpixel;
 
     return { x: canvasX, y: canvasY };
   };
@@ -217,21 +222,23 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
   return (
     <div style={{ position: "relative" }}>
       {/* Controls overlay */}
-      <div style={{
-        position: "absolute",
-        top: 10,
-        left: 10,
-        zIndex: 10,
-        background: "rgba(0, 0, 0, 0.75)",
-        padding: "10px 14px",
-        borderRadius: 8,
-        display: "flex",
-        gap: 12,
-        alignItems: "center",
-        color: "#fff",
-        fontSize: 13,
-        fontFamily: "sans-serif",
-      }}>
+      <div
+        style={{
+          position: "absolute",
+          top: 10,
+          left: 10,
+          zIndex: 10,
+          background: "rgba(0, 0, 0, 0.75)",
+          padding: "10px 14px",
+          borderRadius: 8,
+          display: "flex",
+          gap: 12,
+          alignItems: "center",
+          color: "#fff",
+          fontSize: 13,
+          fontFamily: "sans-serif",
+        }}
+      >
         <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
           <input
             type="checkbox"
@@ -311,13 +318,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
         {/* Layer 1: Map image */}
         <Layer>
           {mapImage && (
-            <Image
-              image={mapImage}
-              width={width}
-              height={height}
-              x={mapOffsetX}
-              y={mapOffsetY}
-            />
+            <Image image={mapImage} width={width} height={height} x={mapOffsetX} y={mapOffsetY} />
           )}
         </Layer>
 
@@ -355,7 +356,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
 
         {/* Layer 3: Player markers (on top) */}
         <Layer>
-          {players.map(player => {
+          {players.map((player) => {
             if (player.X === undefined || player.Y === undefined) return null;
 
             const coords = getCanvasCoords(player.X, player.Y);
@@ -376,11 +377,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
       </Stage>
 
       {/* Chat Panel overlay */}
-      <ChatPanel
-        currentTick={currentTick}
-        visible={showChat}
-        onClose={() => setShowChat(false)}
-      />
+      <ChatPanel currentTick={currentTick} visible={showChat} onClose={() => setShowChat(false)} />
     </div>
   );
 }

@@ -1,0 +1,60 @@
+# Tool configuration only; dependencies live in requirements*.txt.
+# See CONVENTIONS.md at the repo root for the reasoning behind these rules.
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused names, undefined names
+    "I",        # import sorting
+    "B",        # bugbear: likely bugs
+    "UP",       # modern syntax for the target Python
+    "SIM",      # simpler equivalents
+    "C4",       # clearer comprehensions
+    "N",        # pep8 naming
+    "C90",      # cyclomatic complexity
+    "PLR",      # pylint refactor: too many args/branches/statements
+    "RUF",      # ruff's own checks
+]
+ignore = [
+    "PLR2004",  # magic-value comparisons: too noisy for game-coordinate thresholds
+    "N803",     # allow ML-style argument names like X
+    "N806",     # allow ML-style variable names like X_train
+    "SIM108",   # don't force if/else blocks into ternaries
+    "UP042",    # (str, Enum) -> StrEnum changes str() output; not a safe blanket change
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-positional-args = 6
+max-branches = 12
+max-returns = 6
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+# Legacy code written before these conventions. Do not add new entries:
+# when you change one of these files substantially, split the long functions
+# and remove its entry. Tracked in CONVENTIONS.md ("Known debt").
+"examples/basic_analysis.py" = ["E501"]
+"examples/full_analysis.py" = ["C901", "E501", "PLR0915"]
+"src/analysis/economy_analyzer.py" = ["C901", "PLR0912"]
+"src/analysis/match_analyzer.py" = ["C901", "PLR0912", "PLR0915"]
+"src/ml/datasets.py" = ["C901"]
+"src/ml/features.py" = ["C901", "PLR0912"]
+"src/ml/intent/labels.py" = ["C901", "PLR0911"]
+"src/ml/intent/model.py" = ["PLR0913", "PLR0917"]
+"src/ml/intent/rule_predictor.py" = ["C901", "PLR0911", "PLR0913", "PLR0917"]
+"src/ml/intent/trainer.py" = ["C901", "PLR0915"]
+"src/ml/intent/zone_graph.py" = ["C901"]
+"src/parsers/demo_parser.py" = ["PLR0911"]
+"src/parsers/events.py" = ["C901"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
