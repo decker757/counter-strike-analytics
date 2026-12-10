@@ -1,0 +1,24 @@
+{
+  "map": "de_dust2",
+  "_comment": "Lane groupings for the round-phase tagger (src/macro). Zone ids and rectangles come from de_dust2.yaml. The groupings are tactical judgement calls: tune them here, not in code.",
+  "sites": {
+    "A": {
+      "site_zones": ["a_site"],
+      "pressure_zones": ["long_a", "catwalk", "a_site"],
+      "ct_side_zones": ["a_site", "catwalk", "long_a"]
+    },
+    "B": {
+      "site_zones": ["b_site"],
+      "pressure_zones": ["lower_tunnels", "b_site"],
+      "ct_side_zones": ["b_site"]
+    }
+  },
+  "ct_forward_zones": [
+    "t_spawn",
+    "t_ramp",
+    "long_doors",
+    "upper_tunnels",
+    "lower_tunnels",
+    "mid_doors"
+  ]
+}

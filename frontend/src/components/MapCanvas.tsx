@@ -4,6 +4,7 @@ import PlayerMarker from "./PlayerMarker";
 import HeatmapLayer from "./HeatmapLayer";
 import IntentLayer from "./IntentLayer";
 import ChatPanel from "./ChatPanel";
+import RoundPhaseBanner from "./RoundPhaseBanner";
 import type { Player, PlayerInfo, HeatmapData, RoundsData, RoundInfo } from "../types/Player";
 import dust2 from "../assets/maps/dust2.png";
 import inferno from "../assets/maps/inferno.png";
@@ -66,6 +67,7 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
   const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
   const [showIntent, setShowIntent] = useState<boolean>(false);
   const [showChat, setShowChat] = useState<boolean>(false);
+  const [showPhases, setShowPhases] = useState<boolean>(true);
   const [heatmapPositions, setHeatmapPositions] = useState<Array<{ X: number; Y: number }>>([]);
   const [rounds, setRounds] = useState<RoundInfo[]>([]);
   const [selectedRound, setSelectedRound] = useState<number>(0); // 0 = all rounds
@@ -257,6 +259,15 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
           Show Intent
         </label>
 
+        <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={showPhases}
+            onChange={(e) => setShowPhases(e.target.checked)}
+          />
+          Round Phases
+        </label>
+
         {(showHeatmap || showIntent) && (
           <>
             <select
@@ -375,6 +386,8 @@ export default function MapCanvas({ currentTick }: MapCanvasProps) {
           })}
         </Layer>
       </Stage>
+
+      <RoundPhaseBanner currentTick={currentTick} visible={showPhases} />
 
       {/* Chat Panel overlay */}
       <ChatPanel currentTick={currentTick} visible={showChat} onClose={() => setShowChat(false)} />
