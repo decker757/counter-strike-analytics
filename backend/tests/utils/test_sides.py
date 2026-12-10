@@ -4,6 +4,7 @@ from src.models import EconomyState, RoundEndReason, RoundResult, RoundState, Te
 from src.utils.sides import (
     economy_for_side,
     economy_for_team,
+    has_known_winner,
     is_first_half,
     side_of,
     team_on,
@@ -67,6 +68,14 @@ def test_winning_team():
     assert winning_team(round_won_by("CT", 5)) == "team1"
     assert winning_team(round_won_by("CT", 20)) == "team2"
     assert winning_team(RoundState(round_num=3, start_tick=0)) is None
+
+
+def test_unknown_winner_counts_for_nobody():
+    assert not has_known_winner(round_won_by("unknown", 5))
+    assert not has_known_winner(RoundState(round_num=3, start_tick=0))
+    assert has_known_winner(round_won_by("T", 5))
+    assert winning_team(round_won_by("unknown", 5)) is None
+    assert winning_team(round_won_by("unknown", 20)) is None
 
 
 def test_economy_lookup_follows_the_side_swap():

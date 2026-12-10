@@ -2,6 +2,7 @@
 
 from src.models import BuyType, EconomyState, RoundState
 from src.utils.config import get_economy_config
+from src.utils.sides import has_known_winner
 
 
 def classify_buy_type(
@@ -124,7 +125,7 @@ def analyze_eco_round_performance(
     force_wins = 0
 
     for round_state in rounds:
-        if not round_state.result:
+        if not has_known_winner(round_state):
             continue
 
         economy = economy_states.get(round_state.round_num)
@@ -170,7 +171,7 @@ def detect_economic_resets(
     prev_round: RoundState | None = None
 
     for round_state in rounds:
-        if prev_round and prev_round.result:
+        if prev_round and has_known_winner(prev_round):
             economy = economy_states.get(round_state.round_num)
             if not economy:
                 continue

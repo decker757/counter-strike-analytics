@@ -9,6 +9,7 @@ from src.utils.sides import (
     TEAMS,
     economy_for_side,
     economy_for_team,
+    has_known_winner,
     other_side,
     side_of,
     winning_team,
@@ -125,6 +126,12 @@ class EconomyAnalyzer:
             if economy:
                 yield r, economy
 
+    def _decided_rounds_with_economy(self) -> Iterator[tuple[RoundState, EconomyState]]:
+        """Rounds with a known winner and an economy snapshot."""
+        for r, economy in self._rounds_with_result_and_economy():
+            if has_known_winner(r):
+                yield r, economy
+
     def _rounds_with_economy(self) -> Iterator[tuple[RoundState, EconomyState]]:
         """Rounds with an economy snapshot, finished or not."""
         for r in self._rounds:
@@ -139,7 +146,7 @@ class EconomyAnalyzer:
             team: "team1" (started CT) or "team2" (started T)
         """
         stats = BuyPatternStats(team=team)
-        for r, economy in self._rounds_with_result_and_economy():
+        for r, economy in self._decided_rounds_with_economy():
             team_economy = economy_for_team(economy, team, r.round_num)
             stats.total_rounds += 1
             stats.total_money_spent += team_economy.equipment_value
@@ -219,12 +226,13 @@ class EconomyAnalyzer:
             situation: {"eco": 0, "force": 0, "full": 0, "total": 0}
             for situation in ("after_loss", "after_win", "low_money", "medium_money", "high_money")
         }
-        won_previous: bool | None = None
+        won_previous: bool | None = None  # None: no previous round, or its winner is unknown
 
         for r, economy in self._rounds_with_result_and_economy():
             team_econ = economy_for_team(economy, team, r.round_num)
             buy_type = team_econ.buy_type.value
-            won = winning_team(r) == team
+            winner = winning_team(r)
+            won = None if winner is None else winner == team
 
             # Pistol rounds say nothing about tendencies, but still set "previous round"
             if buy_type == "pistol":
@@ -256,7 +264,7 @@ class EconomyAnalyzer:
             )
         }
 
-        for r, economy in self._rounds_with_result_and_economy():
+        for r, economy in self._decided_rounds_with_economy():
             side = side_of(team, r.round_num)
             team_money = economy_for_side(economy, side).total_money
             opponent_money = economy_for_side(economy, other_side(side)).total_money

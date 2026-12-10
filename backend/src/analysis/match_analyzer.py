@@ -11,9 +11,20 @@ from src.models import (
     RoundState,
 )
 from src.parsers import DemoParser, detect_trade_kills, get_multikills
-from src.utils.sides import TEAMS, economy_for_team, side_of, team_on, winning_team
+from src.utils.sides import (
+    TEAMS,
+    economy_for_side,
+    economy_for_team,
+    has_known_winner,
+    is_first_half,
+    side_of,
+    team_on,
+    winning_team,
+)
 
 PISTOL_ROUNDS = (1, 13)
+MIN_STREAK = 3  # rounds in a row before breaking it counts as a momentum swing
+TEAM_LABELS = {"team1": "Team1", "team2": "Team2"}
 
 
 @dataclass
@@ -184,9 +195,9 @@ class MatchAnalyzer:
         }
 
         for r in self._rounds:
-            if not r.result:
-                continue
             winner = winning_team(r)
+            if winner is None:
+                continue
             loser = "team2" if winner == "team1" else "team1"
             _count_round_result(stats[winner], stats[loser], side_of(winner, r.round_num))
 
@@ -233,10 +244,11 @@ class MatchAnalyzer:
             winner = r.result.winner
             loser = "T" if winner == "CT" else "CT"
 
-            winner_buy = (
-                economy.ct_economy.buy_type if winner == "CT" else economy.t_economy.buy_type
-            )
-            loser_buy = economy.ct_economy.buy_type if loser == "CT" else economy.t_economy.buy_type
+            # With an unknown winner there's no buy matchup, but the end reason still counts
+            winner_buy = loser_buy = None
+            if has_known_winner(r):
+                winner_buy = economy_for_side(economy, winner).buy_type
+                loser_buy = economy_for_side(economy, loser).buy_type
 
             # Eco win (winner on eco beat full buy)
             if winner_buy == BuyType.ECO and loser_buy == BuyType.FULL:
@@ -283,35 +295,33 @@ class MatchAnalyzer:
         return key_rounds
 
     def _analyze_momentum(self) -> list[dict]:
-        """Identify momentum swings (3+ round streaks broken)."""
+        """Momentum swings: a team breaking the other team's streak of 3+ rounds.
+
+        Streaks belong to teams, not sides, and restart at halftime: a streak still
+        running when the half ends isn't broken by anyone, so it isn't a swing.
+        """
         swings = []
         streak_team = None
         streak_count = 0
+        half = None
 
         for r in self._rounds:
-            if not r.result:
+            # Rounds with an unknown winner neither extend nor break a streak
+            winner = winning_team(r)
+            if winner is None:
                 continue
 
-            winner = r.result.winner
+            if is_first_half(r.round_num) != half:
+                half = is_first_half(r.round_num)
+                streak_team, streak_count = None, 0
 
             if winner == streak_team:
                 streak_count += 1
-            else:
-                if streak_count >= 3:
-                    swings.append(
-                        {
-                            "round": r.round_num,
-                            "type": "momentum_shift",
-                            "from_team": streak_team,
-                            "to_team": winner,
-                            "broken_streak": streak_count,
-                            "description": (
-                                f"{winner} broke {streak_team}'s {streak_count}-round streak"
-                            ),
-                        }
-                    )
-                streak_team = winner
-                streak_count = 1
+                continue
+
+            if streak_count >= MIN_STREAK:
+                swings.append(_momentum_swing(r.round_num, streak_team, winner, streak_count))
+            streak_team, streak_count = winner, 1
 
         return swings
 
@@ -370,3 +380,16 @@ def analyze_match(demo_path: str) -> MatchSummary:
     parser = DemoParser(demo_path)
     analyzer = MatchAnalyzer(parser)
     return analyzer.analyze()
+
+
+def _momentum_swing(round_num: int, from_team: str, to_team: str, streak: int) -> dict:
+    return {
+        "round": round_num,
+        "type": "momentum_shift",
+        "from_team": from_team,
+        "to_team": to_team,
+        "broken_streak": streak,
+        "description": (
+            f"{TEAM_LABELS[to_team]} broke {TEAM_LABELS[from_team]}'s {streak}-round streak"
+        ),
+    }
