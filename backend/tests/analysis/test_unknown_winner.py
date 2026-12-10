@@ -53,7 +53,7 @@ def test_unknown_round_does_not_break_a_streak():
         finished_round(5, "T"),
     ]
     swings = match_analyzer(rounds)._analyze_momentum()
-    assert [(s["round"], s["to_team"], s["broken_streak"]) for s in swings] == [(5, "T", 3)]
+    assert [(s["round"], s["to_team"], s["broken_streak"]) for s in swings] == [(5, "team2", 3)]
 
 
 def test_unknown_round_still_counts_as_a_bomb_key_round():

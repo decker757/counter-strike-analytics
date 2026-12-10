@@ -16,12 +16,15 @@ from src.utils.sides import (
     economy_for_side,
     economy_for_team,
     has_known_winner,
+    is_first_half,
     side_of,
     team_on,
     winning_team,
 )
 
 PISTOL_ROUNDS = (1, 13)
+MIN_STREAK = 3  # rounds in a row before breaking it counts as a momentum swing
+TEAM_LABELS = {"team1": "Team1", "team2": "Team2"}
 
 
 @dataclass
@@ -292,36 +295,33 @@ class MatchAnalyzer:
         return key_rounds
 
     def _analyze_momentum(self) -> list[dict]:
-        """Identify momentum swings (3+ round streaks broken)."""
+        """Momentum swings: a team breaking the other team's streak of 3+ rounds.
+
+        Streaks belong to teams, not sides, and restart at halftime: a streak still
+        running when the half ends isn't broken by anyone, so it isn't a swing.
+        """
         swings = []
         streak_team = None
         streak_count = 0
+        half = None
 
         for r in self._rounds:
             # Rounds with an unknown winner neither extend nor break a streak
-            if not has_known_winner(r):
+            winner = winning_team(r)
+            if winner is None:
                 continue
 
-            winner = r.result.winner
+            if is_first_half(r.round_num) != half:
+                half = is_first_half(r.round_num)
+                streak_team, streak_count = None, 0
 
             if winner == streak_team:
                 streak_count += 1
-            else:
-                if streak_count >= 3:
-                    swings.append(
-                        {
-                            "round": r.round_num,
-                            "type": "momentum_shift",
-                            "from_team": streak_team,
-                            "to_team": winner,
-                            "broken_streak": streak_count,
-                            "description": (
-                                f"{winner} broke {streak_team}'s {streak_count}-round streak"
-                            ),
-                        }
-                    )
-                streak_team = winner
-                streak_count = 1
+                continue
+
+            if streak_count >= MIN_STREAK:
+                swings.append(_momentum_swing(r.round_num, streak_team, winner, streak_count))
+            streak_team, streak_count = winner, 1
 
         return swings
 
@@ -380,3 +380,16 @@ def analyze_match(demo_path: str) -> MatchSummary:
     parser = DemoParser(demo_path)
     analyzer = MatchAnalyzer(parser)
     return analyzer.analyze()
+
+
+def _momentum_swing(round_num: int, from_team: str, to_team: str, streak: int) -> dict:
+    return {
+        "round": round_num,
+        "type": "momentum_shift",
+        "from_team": from_team,
+        "to_team": to_team,
+        "broken_streak": streak,
+        "description": (
+            f"{TEAM_LABELS[to_team]} broke {TEAM_LABELS[from_team]}'s {streak}-round streak"
+        ),
+    }
