@@ -14,7 +14,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import examples.position_analysis as pa
-
 from src.macro import MacroMap, RoundPhaseTagger, has_macro_config
 from src.macro.phase_tagger import TICKRATE
 
@@ -49,7 +48,7 @@ def _load_plants(macro: MacroMap) -> list[dict]:
         from demoparser2 import DemoParser
 
         events = DemoParser(_demo_path).parse_event("bomb_planted")
-    except Exception as e:  # noqa: BLE001 — plants are optional
+    except Exception as e:
         print(f"[macro] Could not parse bomb_planted: {e}")
         return []
 
@@ -76,7 +75,8 @@ def _get_rounds() -> list[dict] | None:
             return None
         tagger = RoundPhaseTagger(map_name)
         plants = _load_plants(tagger.macro)
-        print(f"[macro] Tagging {len(pa.round_numbers)} rounds on {map_name} ({len(plants)} plants)...")
+        round_count = len(pa.round_numbers)
+        print(f"[macro] Tagging {round_count} rounds on {map_name} ({len(plants)} plants)...")
         rounds = [r.to_dict() for r in tagger.tag_match(pa.df, _round_ranges(), plants)]
         _cache.update(map=map_name, rounds=rounds)
         print("[macro] Done")

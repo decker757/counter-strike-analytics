@@ -23,7 +23,14 @@ function Track({ round, segs, tick }: { round: RoundPhases; segs: PhaseSegment[]
   const span = round.end_tick - round.start_tick + 1;
   const pct = (t: number) => ((t - round.start_tick) / span) * 100;
   return (
-    <div style={{ position: "relative", height: 8, background: "rgba(255,255,255,0.08)", borderRadius: 2 }}>
+    <div
+      style={{
+        position: "relative",
+        height: 8,
+        background: "rgba(255,255,255,0.08)",
+        borderRadius: 2,
+      }}
+    >
       {segs.map((s) => (
         <div
           key={`${s.start_tick}-${s.phase}`}
@@ -55,7 +62,9 @@ function Track({ round, segs, tick }: { round: RoundPhases; segs: PhaseSegment[]
 function Chip({ side, seg }: { side: "T" | "CT"; seg: PhaseSegment | null }) {
   return (
     <div style={{ display: "flex", alignItems: "baseline", gap: 8, minHeight: 20 }}>
-      <span style={{ width: 22, fontWeight: 700, color: side === "T" ? "#f0a040" : "#6fa8ff" }}>{side}</span>
+      <span style={{ width: 22, fontWeight: 700, color: side === "T" ? "#f0a040" : "#6fa8ff" }}>
+        {side}
+      </span>
       {seg ? (
         <>
           <span
@@ -95,7 +104,8 @@ export default function RoundPhaseBanner({ currentTick, visible }: RoundPhaseBan
   }, [visible, data]);
 
   const round = useMemo(
-    () => data?.rounds.find((r) => r.start_tick <= currentTick && currentTick <= r.end_tick) ?? null,
+    () =>
+      data?.rounds.find((r) => r.start_tick <= currentTick && currentTick <= r.end_tick) ?? null,
     [data, currentTick],
   );
 
@@ -117,15 +127,23 @@ export default function RoundPhaseBanner({ currentTick, visible }: RoundPhaseBan
   };
 
   if (!data.supported) {
-    return <div style={{ ...box, opacity: 0.8 }}>Round phases: {data.reason ?? data.error ?? "unavailable"}</div>;
+    return (
+      <div style={{ ...box, opacity: 0.8 }}>
+        Round phases: {data.reason ?? data.error ?? "unavailable"}
+      </div>
+    );
   }
   if (!round) {
-    return <div style={{ ...box, opacity: 0.8 }}>Round phases: no round at this tick (warmup?)</div>;
+    return (
+      <div style={{ ...box, opacity: 0.8 }}>Round phases: no round at this tick (warmup?)</div>
+    );
   }
 
   return (
     <div style={box}>
-      <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 4 }}>Round {round.round_num} · phases (rule-based)</div>
+      <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 4 }}>
+        Round {round.round_num} · phases (rule-based)
+      </div>
       <Chip side="T" seg={findSegment(round.t_phases, currentTick)} />
       <Chip side="CT" seg={findSegment(round.ct_phases, currentTick)} />
       <div style={{ display: "grid", gap: 3, marginTop: 6 }}>

@@ -1,11 +1,5 @@
 export type TPhase =
-  | "freezetime"
-  | "default"
-  | "contact"
-  | "fake"
-  | "execute"
-  | "post_plant"
-  | "round_over";
+  "freezetime" | "default" | "contact" | "fake" | "execute" | "post_plant" | "round_over";
 
 export type CTPhase = "standard" | "push" | "stack" | "rotate";
 

@@ -4,12 +4,14 @@ Each player follows keyframes (seconds since round start → point), linearly
 interpolated every tick, so the input looks like position_analysis.py's df.
 """
 
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from src.macro import MacroMap, RoundPhaseTagger, has_macro_config
-from src.macro.phase_tagger import TICKRATE, _runs, _Timeline
+from src.macro.phase_tagger import TICKRATE, _Timeline, find_runs
 
 START = 1000
 LENGTH_S = 115
@@ -47,16 +49,20 @@ def build_df(players: dict) -> pd.DataFrame:
         xs = [P[z][0] + 10 * i for _, z in p["keys"]]
         ys = [P[z][1] for _, z in p["keys"]]
         alive = ticks < tick(p["death"]) if p["death"] is not None else np.ones(len(ticks), bool)
-        frames.append(pd.DataFrame({
-            "tick": ticks,
-            "steamid": 76561198000000000 + i,
-            "name": name,
-            "team_name": p["side"],
-            "X": np.interp(ticks, ks, xs),
-            "Y": np.interp(ticks, ks, ys),
-            "Z": 0.0,
-            "is_alive": alive,
-        }))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "tick": ticks,
+                    "steamid": 76561198000000000 + i,
+                    "name": name,
+                    "team_name": p["side"],
+                    "X": np.interp(ticks, ks, xs),
+                    "Y": np.interp(ticks, ks, ys),
+                    "Z": 0.0,
+                    "is_alive": alive,
+                }
+            )
+        )
     return pd.concat(frames, ignore_index=True)
 
 
@@ -84,7 +90,7 @@ def standard_cts(**overrides):
 
 def test_points_are_in_their_zones():
     m = MacroMap("de_dust2")
-    xs, ys = zip(*P.values())
+    xs, ys = zip(*P.values(), strict=True)
     assert [m.zone_ids[c] for c in m.locate(np.array(xs), np.array(ys))] == list(P)
 
 
@@ -98,19 +104,31 @@ def test_only_dust2_supported():
 
 def test_default_contact_execute_b_then_plant():
     ts = {
-        f"t{i}": player("TERRORIST", [
-            (0, "t_spawn"), (15, "t_spawn"),
-            (25, "upper_tunnels" if i <= 3 else "mid"),
-            (50, "upper_tunnels" if i <= 3 else "mid"),
-            (55, "lower_tunnels"), (60, "lower_tunnels"), (64, "b_site"),
-        ])
+        f"t{i}": player(
+            "TERRORIST",
+            [
+                (0, "t_spawn"),
+                (15, "t_spawn"),
+                (25, "upper_tunnels" if i <= 3 else "mid"),
+                (50, "upper_tunnels" if i <= 3 else "mid"),
+                (55, "lower_tunnels"),
+                (60, "lower_tunnels"),
+                (64, "b_site"),
+            ],
+        )
         for i in range(1, 6)
     }
-    cts = standard_cts(ct3=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (22, "mid")], death_s=40))
+    cts = standard_cts(
+        ct3=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (22, "mid")], death_s=40)
+    )
     r = tag({**ts, **cts}, plants=[{"tick": tick(70), "site": "B"}])
 
     assert phases(r.t_phases) == [
-        ("freezetime", None), ("default", None), ("contact", None), ("execute", "B"), ("post_plant", "B"),
+        ("freezetime", None),
+        ("default", None),
+        ("contact", None),
+        ("execute", "B"),
+        ("post_plant", "B"),
     ]
     assert r.freeze_end_tick == pytest.approx(tick(15), abs=32)
     assert r.first_contact_tick == tick(40)
@@ -127,16 +145,32 @@ def test_default_contact_execute_b_then_plant():
 
 def test_fake_a_then_execute_b():
     def t_fake(_i):
-        return player("TERRORIST", [
-            (0, "t_spawn"), (15, "t_spawn"), (25, "long_a"), (38, "long_a"),
-            (42, "long_doors"), (50, "lower_tunnels"), (58, "lower_tunnels"), (62, "b_site"),
-        ])
+        return player(
+            "TERRORIST",
+            [
+                (0, "t_spawn"),
+                (15, "t_spawn"),
+                (25, "long_a"),
+                (38, "long_a"),
+                (42, "long_doors"),
+                (50, "lower_tunnels"),
+                (58, "lower_tunnels"),
+                (62, "b_site"),
+            ],
+        )
 
     def t_mid(_i):
-        return player("TERRORIST", [
-            (0, "t_spawn"), (15, "t_spawn"), (25, "upper_tunnels"), (50, "lower_tunnels"),
-            (58, "lower_tunnels"), (62, "b_site"),
-        ])
+        return player(
+            "TERRORIST",
+            [
+                (0, "t_spawn"),
+                (15, "t_spawn"),
+                (25, "upper_tunnels"),
+                (50, "lower_tunnels"),
+                (58, "lower_tunnels"),
+                (62, "b_site"),
+            ],
+        )
 
     ts = {"t1": t_fake(1), "t2": t_fake(2), "t3": t_fake(3), "t4": t_mid(4), "t5": t_mid(5)}
     r = tag({**ts, **standard_cts()})
@@ -151,7 +185,10 @@ def test_fake_a_then_execute_b():
 
 def test_a_pressure_without_a_later_commit_is_not_a_fake():
     ts = {
-        f"t{i}": player("TERRORIST", [(0, "t_spawn"), (15, "t_spawn"), (25, "long_a"), (38, "long_a"), (45, "t_spawn")])
+        f"t{i}": player(
+            "TERRORIST",
+            [(0, "t_spawn"), (15, "t_spawn"), (25, "long_a"), (38, "long_a"), (45, "t_spawn")],
+        )
         for i in range(1, 4)
     }
     ts.update({f"t{i}": player("TERRORIST", [(0, "t_spawn")]) for i in (4, 5)})
@@ -165,8 +202,18 @@ def test_ct_stack_b_and_long_push():
     cts = standard_cts(
         ct1=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (24, "b_site")]),
         ct3=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (24, "b_site")]),
-        ct2=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (22, "a_site"), (40, "a_site"),
-                          (46, "long_doors"), (52, "long_doors"), (58, "a_site")]),
+        ct2=player(
+            "CT",
+            [
+                (0, "ct_spawn"),
+                (15, "ct_spawn"),
+                (22, "a_site"),
+                (40, "a_site"),
+                (46, "long_doors"),
+                (52, "long_doors"),
+                (58, "a_site"),
+            ],
+        ),
     )
     r = tag({**ts, **cts})
     got = phases(r.ct_phases)
@@ -184,7 +231,10 @@ def test_ct_shift_after_t_pressure_is_a_rotate_not_a_stack():
     }
     ts.update({f"t{i}": player("TERRORIST", [(0, "t_spawn")]) for i in (4, 5)})
     cts = standard_cts(
-        ct1=player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (22, "a_site"), (35, "a_site"), (42, "b_site")]),
+        ct1=player(
+            "CT",
+            [(0, "ct_spawn"), (15, "ct_spawn"), (22, "a_site"), (35, "a_site"), (42, "b_site")],
+        ),
     )
     r = tag({**ts, **cts})
     got = phases(r.ct_phases)
@@ -193,8 +243,14 @@ def test_ct_shift_after_t_pressure_is_a_rotate_not_a_stack():
 
 
 def test_elimination_ends_the_round():
-    ts = {f"t{i}": player("TERRORIST", [(0, "t_spawn"), (15, "t_spawn"), (30, "mid")]) for i in range(1, 6)}
-    cts = {f"ct{i}": player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (25, "mid")], death_s=40 + i) for i in range(1, 6)}
+    ts = {
+        f"t{i}": player("TERRORIST", [(0, "t_spawn"), (15, "t_spawn"), (30, "mid")])
+        for i in range(1, 6)
+    }
+    cts = {
+        f"ct{i}": player("CT", [(0, "ct_spawn"), (15, "ct_spawn"), (25, "mid")], death_s=40 + i)
+        for i in range(1, 6)
+    }
     r = tag({**ts, **cts})
     assert r.t_phases[-1].phase == "round_over"
     assert r.t_phases[-1].start_tick == tick(45)
@@ -203,11 +259,14 @@ def test_elimination_ends_the_round():
 
 
 def test_segments_cover_round_without_gaps():
-    ts = {f"t{i}": player("TERRORIST", [(0, "t_spawn"), (15, "t_spawn"), (30, "mid")]) for i in range(1, 6)}
+    ts = {
+        f"t{i}": player("TERRORIST", [(0, "t_spawn"), (15, "t_spawn"), (30, "mid")])
+        for i in range(1, 6)
+    }
     r = tag({**ts, **standard_cts()})
     segs = r.t_phases
     assert segs[0].start_tick == START and segs[-1].end_tick == END
-    for a, b in zip(segs, segs[1:]):
+    for a, b in pairwise(segs):
         assert b.start_tick == a.end_tick + 1
     d = r.to_dict()
     assert d["t_phases"][0]["label"] == "Freezetime"
@@ -215,9 +274,9 @@ def test_segments_cover_round_without_gaps():
 
 def test_runs_bridge_small_gaps_and_drop_short_runs():
     mask = np.array([1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1], bool)
-    assert _runs(mask, min_len=3, max_gap=1) == [(0, 4), (8, 13)]
-    assert _runs(mask, min_len=3, max_gap=0) == [(10, 13)]
-    assert _runs(np.zeros(5, bool), 1, 1) == []
+    assert find_runs(mask, min_length=3, max_gap=1) == [(0, 4), (8, 13)]
+    assert find_runs(mask, min_length=3, max_gap=0) == [(10, 13)]
+    assert find_runs(np.zeros(5, bool), 1, 1) == []
 
 
 def test_timeline_paint_overwrites_and_merges():
@@ -227,5 +286,7 @@ def test_timeline_paint_overwrites_and_merges():
     t.paint(50, 200, ("default", None, ""))
     segs = t.segments("T")
     assert [(s.phase, s.start_tick, s.end_tick) for s in segs] == [
-        ("default", 0, 39), ("contact", 40, 49), ("default", 50, 200),
+        ("default", 0, 39),
+        ("contact", 40, 49),
+        ("default", 50, 200),
     ]

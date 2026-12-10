@@ -62,10 +62,12 @@ class MacroMap:
             self.zone_ids.append(zone_id)
             rects.append((b["min_x"], b["max_x"], b["min_y"], b["max_y"]))
         self._rects = np.array(rects, dtype=float)
-        self._centers = np.column_stack([
-            (self._rects[:, 0] + self._rects[:, 1]) / 2,
-            (self._rects[:, 2] + self._rects[:, 3]) / 2,
-        ])
+        self._centers = np.column_stack(
+            [
+                (self._rects[:, 0] + self._rects[:, 1]) / 2,
+                (self._rects[:, 2] + self._rects[:, 3]) / 2,
+            ]
+        )
         self._code = {z: i for i, z in enumerate(self.zone_ids)}
 
         self.bombsite_centers: dict[str, tuple[float, float]] = {
@@ -111,5 +113,7 @@ class MacroMap:
             return None
         return min(
             self.bombsite_centers,
-            key=lambda s: (self.bombsite_centers[s][0] - x) ** 2 + (self.bombsite_centers[s][1] - y) ** 2,
+            key=lambda s: (
+                (self.bombsite_centers[s][0] - x) ** 2 + (self.bombsite_centers[s][1] - y) ** 2
+            ),
         )
