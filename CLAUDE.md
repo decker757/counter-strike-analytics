@@ -53,6 +53,10 @@ The codebase has **two independent parser setups** that both wrap `demoparser2`:
 
 These two paths use **different field naming conventions**: the raw path uses uppercase `X, Y, Z` and `team_name`; the project parser normalizes to lowercase `x, y, z` and `team` ("CT"/"T").
 
+### Team macro (`backend/src/macro/`)
+
+Rule-based round-phase tagger: T track (freezetime/default/contact/fake/execute/post_plant/round_over) and CT track (standard/push/stack/rotate). Works on the raw-parser df (`X, Y, team_name`) and needs `config/maps/<map>_macro.json` (Dust2 only). Zone rectangles come from `config/maps/<map>.yaml`, the same ones the intent zone graph uses. It does not import `src.ml.intent`, because that package pulls in torch. Served as `GET /api/macro/phases` by `examples/macro_routes.py`, which is registered by `intent_server.py`, not by `position_analysis.py`. The frontend's `RoundPhaseBanner` fetches it once. Tests: `cd backend && python -m pytest tests` (synthetic rounds, no demo needed).
+
 ### Frontend data flow
 
 - `App.tsx` manages playback state (`currentTick`, `isPlaying`, `playbackSpeed`) and round replay controls
