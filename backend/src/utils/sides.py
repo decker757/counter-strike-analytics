@@ -37,9 +37,18 @@ def team_on(side: str, round_num: int) -> str:
     return ct_team if side == "CT" else t_team
 
 
+def has_known_winner(round_state: RoundState) -> bool:
+    """True if the round finished and the demo says which side won.
+
+    The parser records "unknown" when the winner field isn't CT or T. Those rounds
+    count for neither team.
+    """
+    return round_state.result is not None and round_state.result.winner in ("CT", "T")
+
+
 def winning_team(round_state: RoundState) -> str | None:
-    """The team that won a round, or None if the round has no result."""
-    if round_state.result is None:
+    """The team that won a round, or None if it has no result or an unknown winner."""
+    if not has_known_winner(round_state):
         return None
     return team_on(round_state.result.winner, round_state.round_num)
 

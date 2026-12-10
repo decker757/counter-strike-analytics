@@ -2,14 +2,9 @@
 
 from typing import ClassVar
 
-from src.models import BuyType, RoundState, TeamEconomy
+from src.models import BuyType, TeamEconomy
 from src.parsers import DemoParser
-from src.utils.sides import economy_for_team, is_first_half, side_of
-
-
-def team1_won(round_state: RoundState) -> bool:
-    """True if team1 won. Unlike sides.winning_team, an "unknown" winner counts for team2."""
-    return round_state.result.winner == side_of("team1", round_state.round_num)
+from src.utils.sides import economy_for_team, is_first_half, side_of, winning_team
 
 
 class RoundFeatureExtractor:
@@ -87,23 +82,19 @@ class RoundFeatureExtractor:
         for r in self._rounds:
             if r.round_num >= round_num:
                 break
-            if not r.result:
-                continue
-            if team1_won(r):
+            winner = winning_team(r)
+            if winner == "team1":
                 team1_score += 1
-            else:
+            elif winner == "team2":
                 team2_score += 1
         return team1_score, team2_score
 
     def _previous_round_winner(self, round_num: int) -> str | None:
-        """ "team1" or "team2" for the round before, or None if it has no result."""
-        previous = next(
-            (r for r in self._rounds if r.round_num == round_num - 1 and r.result),
-            None,
-        )
+        """ "team1" or "team2" for the round before, or None if it's missing or undecided."""
+        previous = next((r for r in self._rounds if r.round_num == round_num - 1), None)
         if previous is None:
             return None
-        return "team1" if team1_won(previous) else "team2"
+        return winning_team(previous)
 
     def extract_all_rounds(self) -> list[dict]:
         """Extract features for all rounds."""

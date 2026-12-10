@@ -8,6 +8,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from src.parsers import DemoParser
+from src.utils.sides import winning_team
 
 
 @dataclass
@@ -140,11 +141,11 @@ class DatasetBuilder:
 
 
 def _rows_from_demo(demo_path: Path, include_incomplete: bool) -> Iterator[tuple[dict, int, dict]]:
-    """(features, label, metadata) for each finished round of one demo.
+    """(features, label, metadata) for each round of one demo with a known winner.
 
     The label is 1 if team1 (started CT) won the round.
     """
-    from src.ml.features import RoundFeatureExtractor, team1_won
+    from src.ml.features import RoundFeatureExtractor
 
     parser = DemoParser(demo_path)
     rounds = parser.get_rounds()
@@ -153,7 +154,8 @@ def _rows_from_demo(demo_path: Path, include_incomplete: bool) -> Iterator[tuple
 
     extractor = RoundFeatureExtractor(parser)
     for r in rounds:
-        if not r.result:
+        winner = winning_team(r)
+        if winner is None:
             continue
         features = extractor.extract_round_features(r.round_num)
         if features is None:
@@ -163,7 +165,7 @@ def _rows_from_demo(demo_path: Path, include_incomplete: bool) -> Iterator[tuple
             "demo_path": str(demo_path),
             "map_name": parser.map_name,
         }
-        yield features, int(team1_won(r)), metadata
+        yield features, int(winner == "team1"), metadata
 
 
 def _is_incomplete(rounds: list) -> bool:

@@ -11,7 +11,15 @@ from src.models import (
     RoundState,
 )
 from src.parsers import DemoParser, detect_trade_kills, get_multikills
-from src.utils.sides import TEAMS, economy_for_team, side_of, team_on, winning_team
+from src.utils.sides import (
+    TEAMS,
+    economy_for_side,
+    economy_for_team,
+    has_known_winner,
+    side_of,
+    team_on,
+    winning_team,
+)
 
 PISTOL_ROUNDS = (1, 13)
 
@@ -184,9 +192,9 @@ class MatchAnalyzer:
         }
 
         for r in self._rounds:
-            if not r.result:
-                continue
             winner = winning_team(r)
+            if winner is None:
+                continue
             loser = "team2" if winner == "team1" else "team1"
             _count_round_result(stats[winner], stats[loser], side_of(winner, r.round_num))
 
@@ -233,10 +241,11 @@ class MatchAnalyzer:
             winner = r.result.winner
             loser = "T" if winner == "CT" else "CT"
 
-            winner_buy = (
-                economy.ct_economy.buy_type if winner == "CT" else economy.t_economy.buy_type
-            )
-            loser_buy = economy.ct_economy.buy_type if loser == "CT" else economy.t_economy.buy_type
+            # With an unknown winner there's no buy matchup, but the end reason still counts
+            winner_buy = loser_buy = None
+            if has_known_winner(r):
+                winner_buy = economy_for_side(economy, winner).buy_type
+                loser_buy = economy_for_side(economy, loser).buy_type
 
             # Eco win (winner on eco beat full buy)
             if winner_buy == BuyType.ECO and loser_buy == BuyType.FULL:
@@ -289,7 +298,8 @@ class MatchAnalyzer:
         streak_count = 0
 
         for r in self._rounds:
-            if not r.result:
+            # Rounds with an unknown winner neither extend nor break a streak
+            if not has_known_winner(r):
                 continue
 
             winner = r.result.winner
