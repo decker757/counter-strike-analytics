@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.analysis import analyze_match, EconomyAnalyzer
+from src.analysis import EconomyAnalyzer, analyze_match
 from src.parsers import DemoParser
 
 
@@ -59,31 +59,39 @@ def main(demo_path: str):
     print("-" * 60)
 
     # Team1 breakdown
-    print(f"\nTeam1 (started CT):")
-    print(f"  CT Side: {t1.ct_rounds_won}W - {t1.ct_rounds_lost}L ({t1.ct_win_rate:.0f}% win rate) [Rounds 1-12]")
-    print(f"  T Side:  {t1.t_rounds_won}W - {t1.t_rounds_lost}L ({t1.t_win_rate:.0f}% win rate) [Rounds 13+]")
+    print("\nTeam1 (started CT):")
+    print(
+        f"  CT Side: {t1.ct_rounds_won}W - {t1.ct_rounds_lost}L ({t1.ct_win_rate:.0f}% win rate) [Rounds 1-12]"
+    )
+    print(
+        f"  T Side:  {t1.t_rounds_won}W - {t1.t_rounds_lost}L ({t1.t_win_rate:.0f}% win rate) [Rounds 13+]"
+    )
 
     # Team2 breakdown
-    print(f"\nTeam2 (started T):")
-    print(f"  T Side:  {t2.t_rounds_won}W - {t2.t_rounds_lost}L ({t2.t_win_rate:.0f}% win rate) [Rounds 1-12]")
-    print(f"  CT Side: {t2.ct_rounds_won}W - {t2.ct_rounds_lost}L ({t2.ct_win_rate:.0f}% win rate) [Rounds 13+]")
+    print("\nTeam2 (started T):")
+    print(
+        f"  T Side:  {t2.t_rounds_won}W - {t2.t_rounds_lost}L ({t2.t_win_rate:.0f}% win rate) [Rounds 1-12]"
+    )
+    print(
+        f"  CT Side: {t2.ct_rounds_won}W - {t2.ct_rounds_lost}L ({t2.ct_win_rate:.0f}% win rate) [Rounds 13+]"
+    )
 
     # Top players
     print("\n" + "-" * 60)
     print("TOP PLAYERS (by K-D)")
     print("-" * 60)
 
-    players = sorted(
-        match.player_stats.values(),
-        key=lambda p: p.kills - p.deaths,
-        reverse=True
-    )[:5]
+    players = sorted(match.player_stats.values(), key=lambda p: p.kills - p.deaths, reverse=True)[
+        :5
+    ]
 
     print(f"\n{'Name':<20} {'Team':<8} {'K':<4} {'D':<4} {'A':<4} {'HS%':<6} {'FK':<4}")
     print("-" * 55)
     for p in players:
         team_label = "Team1" if p.team == "CT" else "Team2"
-        print(f"{p.name[:19]:<20} {team_label:<8} {p.kills:<4} {p.deaths:<4} {p.assists:<4} {p.headshot_percentage:<5.1f}% {p.first_kills:<4}")
+        print(
+            f"{p.name[:19]:<20} {team_label:<8} {p.kills:<4} {p.deaths:<4} {p.assists:<4} {p.headshot_percentage:<5.1f}% {p.first_kills:<4}"
+        )
 
     # Key rounds
     if match.key_rounds:
@@ -123,7 +131,9 @@ def main(demo_path: str):
     print("-" * 55)
     print(f"{'Eco Win Rate':<25} {t1_pat.eco_win_rate:>14.1f}% {t2_pat.eco_win_rate:>14.1f}%")
     print(f"{'Force Win Rate':<25} {t1_pat.force_win_rate:>14.1f}% {t2_pat.force_win_rate:>14.1f}%")
-    print(f"{'Full Buy Win Rate':<25} {t1_pat.full_buy_win_rate:>14.1f}% {t2_pat.full_buy_win_rate:>14.1f}%")
+    print(
+        f"{'Full Buy Win Rate':<25} {t1_pat.full_buy_win_rate:>14.1f}% {t2_pat.full_buy_win_rate:>14.1f}%"
+    )
 
     # Buy tendencies
     print("\n" + "-" * 60)
@@ -138,7 +148,9 @@ def main(demo_path: str):
         if after_loss["total"] > 0:
             eco_pct = after_loss["eco"] / after_loss["total"] * 100
             force_pct = after_loss["force"] / after_loss["total"] * 100
-            print(f"  After loss: {eco_pct:.0f}% eco, {force_pct:.0f}% force, {100-eco_pct-force_pct:.0f}% full")
+            print(
+                f"  After loss: {eco_pct:.0f}% eco, {force_pct:.0f}% force, {100 - eco_pct - force_pct:.0f}% full"
+            )
 
     # Economy impact
     print("\n" + "-" * 60)
@@ -148,9 +160,13 @@ def main(demo_path: str):
     for team_key, team_label in [("team1", "Team1"), ("team2", "Team2")]:
         impact = econ_analyzer.get_economy_impact_on_wins(team_key)
         print(f"\n{team_label}:")
-        print(f"  Large disadvantage (>$5k behind): {impact['disadvantage_large']['win_rate']:.0f}% win rate")
+        print(
+            f"  Large disadvantage (>$5k behind): {impact['disadvantage_large']['win_rate']:.0f}% win rate"
+        )
         print(f"  Even economy: {impact['even']['win_rate']:.0f}% win rate")
-        print(f"  Large advantage (>$5k ahead): {impact['advantage_large']['win_rate']:.0f}% win rate")
+        print(
+            f"  Large advantage (>$5k ahead): {impact['advantage_large']['win_rate']:.0f}% win rate"
+        )
 
     # Economic swings
     if econ.economic_swings:

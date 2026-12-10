@@ -3,7 +3,6 @@
 import json
 import math
 from pathlib import Path
-from typing import Optional
 
 # Map configs directory (relative to project root)
 _CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "config" / "maps"
@@ -34,17 +33,16 @@ class MapZoneGraph:
         json_path = _CONFIG_DIR / f"{self.map_name}_zones.json"
         if not json_path.exists():
             raise FileNotFoundError(
-                f"Zone config not found: {json_path}\n"
-                f"Create zone definitions at {json_path}"
+                f"Zone config not found: {json_path}\nCreate zone definitions at {json_path}"
             )
 
-        with open(json_path, "r") as f:
+        with open(json_path) as f:
             data = json.load(f)
 
         for zone in data.get("zones", []):
             self.zones[zone["id"]] = zone
 
-    def get_zone(self, x: float, y: float) -> Optional[str]:
+    def get_zone(self, x: float, y: float) -> str | None:
         """Find which zone contains the given game coordinates.
 
         Uses point-in-polygon test against rectangular zone bounds.
@@ -66,10 +64,15 @@ class MapZoneGraph:
         zone_bounds = map_bounds.get("zones", {})
 
         for zone_id, bounds in zone_bounds.items():
-            if "min_x" in bounds and "max_x" in bounds:
-                if bounds["min_x"] <= x <= bounds["max_x"] and \
-                   bounds["min_y"] <= y <= bounds["max_y"]:
-                    return zone_id
+            if (
+                "min_x" in bounds
+                and "max_x" in bounds
+                and (
+                    bounds["min_x"] <= x <= bounds["max_x"]
+                    and bounds["min_y"] <= y <= bounds["max_y"]
+                )
+            ):
+                return zone_id
 
         # Second pass: find nearest zone by center distance
         nearest_zone = None
@@ -107,7 +110,7 @@ class MapZoneGraph:
         num_alive_ct: int = 5,
         num_alive_t: int = 5,
         is_ct: bool = True,
-    ) -> Optional[str]:
+    ) -> str | None:
         """Predict the most likely next zone a player will enter.
 
         Uses velocity direction to choose among adjacent zones.
@@ -132,7 +135,7 @@ class MapZoneGraph:
             return current_zone
 
         # Compute velocity direction vector and magnitude
-        speed = math.sqrt(vel_x ** 2 + vel_y ** 2)
+        speed = math.sqrt(vel_x**2 + vel_y**2)
         if speed < 1.0:
             # Player is nearly stationary — stay in current zone
             return current_zone
@@ -160,7 +163,7 @@ class MapZoneGraph:
             # Direction from current zone center to adjacent zone center
             to_adj_x = adj_center[0] - current_center[0]
             to_adj_y = adj_center[1] - current_center[1]
-            to_adj_dist = math.sqrt(to_adj_x ** 2 + to_adj_y ** 2)
+            to_adj_dist = math.sqrt(to_adj_x**2 + to_adj_y**2)
             if to_adj_dist < 1.0:
                 continue
             to_adj_x /= to_adj_dist
@@ -191,16 +194,14 @@ class MapZoneGraph:
         """Get the center coordinates of a zone from map YAML config bounds."""
         map_bounds = _MAP_BOUNDS.get(self.map_name, {})
         zone_bounds = map_bounds.get("zones", {})
-        bounds = zone_bounds.get(zone_id) or zone_bounds.get(
-            zone_id.replace("_", "")
-        )
+        bounds = zone_bounds.get(zone_id) or zone_bounds.get(zone_id.replace("_", ""))
         if bounds and "min_x" in bounds and "max_x" in bounds:
             cx = (bounds["min_x"] + bounds["max_x"]) / 2
             cy = (bounds["min_y"] + bounds["max_y"]) / 2
             return (cx, cy)
         return None
 
-    def get_bombsite_zone(self, site: str) -> Optional[str]:
+    def get_bombsite_zone(self, site: str) -> str | None:
         """Get the zone ID for a bombsite.
 
         Args:
@@ -215,7 +216,7 @@ class MapZoneGraph:
                 return zone_id
         return None
 
-    def get_spawn_zone(self, is_ct: bool) -> Optional[str]:
+    def get_spawn_zone(self, is_ct: bool) -> str | None:
         """Get the spawn zone for a team.
 
         Args:

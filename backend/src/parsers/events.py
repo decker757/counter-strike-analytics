@@ -1,9 +1,11 @@
 """Event extraction utilities for demo parsing."""
 
-from src.models import Kill, GrenadeEvent, DamageEvent
+from src.models import DamageEvent, GrenadeEvent, Kill
 
 
-def detect_trade_kills(kills: list[Kill], trade_window_ms: int = 5000, tickrate: int = 64) -> list[Kill]:
+def detect_trade_kills(
+    kills: list[Kill], trade_window_ms: int = 5000, tickrate: int = 64
+) -> list[Kill]:
     """
     Detect trade kills and mark them.
 
@@ -27,7 +29,7 @@ def detect_trade_kills(kills: list[Kill], trade_window_ms: int = 5000, tickrate:
         kills_by_round[kill.round_num].append(kill)
 
     # Check each kill for trade potential
-    for round_num, round_kills in kills_by_round.items():
+    for round_kills in kills_by_round.values():
         # Sort by tick
         round_kills.sort(key=lambda k: k.tick)
 
@@ -79,10 +81,7 @@ def calculate_adr(damage_events: list[DamageEvent], rounds_played: int) -> dict[
             damage_by_player[event.attacker_steamid] = 0
         damage_by_player[event.attacker_steamid] += event.damage
 
-    return {
-        steamid: damage / rounds_played
-        for steamid, damage in damage_by_player.items()
-    }
+    return {steamid: damage / rounds_played for steamid, damage in damage_by_player.items()}
 
 
 def get_opening_duels(kills: list[Kill]) -> list[tuple[Kill, bool]]:
@@ -101,7 +100,7 @@ def get_opening_duels(kills: list[Kill]) -> list[tuple[Kill, bool]]:
         kills_by_round[kill.round_num].append(kill)
 
     opening_kills = []
-    for round_num, round_kills in kills_by_round.items():
+    for round_kills in kills_by_round.values():
         if not round_kills:
             continue
 
@@ -138,7 +137,7 @@ def get_multikills(kills: list[Kill]) -> dict[str, dict[int, int]]:
     # Aggregate multi-kill counts
     multikills: dict[str, dict[int, int]] = {}
 
-    for round_num, player_kills in kills_by_round_player.items():
+    for player_kills in kills_by_round_player.values():
         for steamid, kill_count in player_kills.items():
             if kill_count >= 2:
                 if steamid not in multikills:

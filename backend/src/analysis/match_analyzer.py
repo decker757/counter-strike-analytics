@@ -3,12 +3,12 @@
 from dataclasses import dataclass
 
 from src.models import (
-    Match,
-    RoundState,
-    RoundEndReason,
-    Kill,
-    EconomyState,
     BuyType,
+    EconomyState,
+    Kill,
+    Match,
+    RoundEndReason,
+    RoundState,
 )
 from src.parsers import DemoParser, detect_trade_kills, get_multikills
 
@@ -85,7 +85,11 @@ class TeamStats:
 
     @property
     def pistol_win_rate(self) -> float:
-        return (self.pistol_rounds_won / self.pistol_rounds_played * 100) if self.pistol_rounds_played > 0 else 0.0
+        return (
+            (self.pistol_rounds_won / self.pistol_rounds_played * 100)
+            if self.pistol_rounds_played > 0
+            else 0.0
+        )
 
     @property
     def first_kill_rate(self) -> float:
@@ -176,7 +180,7 @@ class MatchAnalyzer:
                 stats[kill.assister_steamid].assists += 1
 
         # First kills/deaths
-        for round_num, round_kills in kills_by_round.items():
+        for round_kills in kills_by_round.values():
             if round_kills:
                 round_kills.sort(key=lambda k: k.tick)
                 first_kill = round_kills[0]
@@ -229,7 +233,6 @@ class MatchAnalyzer:
             round_num = r.round_num
             winner_side = r.result.winner  # "CT" or "T" - the side that won
             winning_team = get_starting_team_winner(round_num, winner_side)
-            losing_team = "team2" if winning_team == "team1" else "team1"
 
             # Determine which side each starting team is on this round
             is_first_half = round_num <= 12
@@ -241,8 +244,16 @@ class MatchAnalyzer:
 
             # Get buy type for each starting team (based on their current side)
             if economy:
-                team1_buy = economy.ct_economy.buy_type if team1_side == "CT" else economy.t_economy.buy_type
-                team2_buy = economy.ct_economy.buy_type if team2_side == "CT" else economy.t_economy.buy_type
+                team1_buy = (
+                    economy.ct_economy.buy_type
+                    if team1_side == "CT"
+                    else economy.t_economy.buy_type
+                )
+                team2_buy = (
+                    economy.ct_economy.buy_type
+                    if team2_side == "CT"
+                    else economy.t_economy.buy_type
+                )
             else:
                 team1_buy = BuyType.FULL
                 team2_buy = BuyType.FULL
@@ -307,7 +318,6 @@ class MatchAnalyzer:
                 first = kills[0]
                 if first.attacker_team:
                     fk_team = get_starting_team_for_side(round_num, first.attacker_team)
-                    fd_team = "team2" if fk_team == "team1" else "team1"
 
                     if fk_team == "team1":
                         team1_stats.first_kills += 1
@@ -333,42 +343,52 @@ class MatchAnalyzer:
             winner = r.result.winner
             loser = "T" if winner == "CT" else "CT"
 
-            winner_buy = economy.ct_economy.buy_type if winner == "CT" else economy.t_economy.buy_type
+            winner_buy = (
+                economy.ct_economy.buy_type if winner == "CT" else economy.t_economy.buy_type
+            )
             loser_buy = economy.ct_economy.buy_type if loser == "CT" else economy.t_economy.buy_type
 
             # Eco win (winner on eco beat full buy)
             if winner_buy == BuyType.ECO and loser_buy == BuyType.FULL:
-                key_rounds.append({
-                    "round": r.round_num,
-                    "type": "eco_win",
-                    "winner": winner,
-                    "description": f"{winner} won eco round vs full buy",
-                })
+                key_rounds.append(
+                    {
+                        "round": r.round_num,
+                        "type": "eco_win",
+                        "winner": winner,
+                        "description": f"{winner} won eco round vs full buy",
+                    }
+                )
 
             # Force buy win
             if winner_buy == BuyType.FORCE and loser_buy == BuyType.FULL:
-                key_rounds.append({
-                    "round": r.round_num,
-                    "type": "force_win",
-                    "winner": winner,
-                    "description": f"{winner} won force buy vs full buy",
-                })
+                key_rounds.append(
+                    {
+                        "round": r.round_num,
+                        "type": "force_win",
+                        "winner": winner,
+                        "description": f"{winner} won force buy vs full buy",
+                    }
+                )
 
             # Bomb-related clutch situations
             if r.result.end_reason == RoundEndReason.CT_WIN_DEFUSE:
-                key_rounds.append({
-                    "round": r.round_num,
-                    "type": "defuse",
-                    "winner": "CT",
-                    "description": "CT won by defusing bomb",
-                })
+                key_rounds.append(
+                    {
+                        "round": r.round_num,
+                        "type": "defuse",
+                        "winner": "CT",
+                        "description": "CT won by defusing bomb",
+                    }
+                )
             elif r.result.end_reason == RoundEndReason.T_WIN_BOMB:
-                key_rounds.append({
-                    "round": r.round_num,
-                    "type": "bomb_explode",
-                    "winner": "T",
-                    "description": "T won by bomb explosion",
-                })
+                key_rounds.append(
+                    {
+                        "round": r.round_num,
+                        "type": "bomb_explode",
+                        "winner": "T",
+                        "description": "T won by bomb explosion",
+                    }
+                )
 
         return key_rounds
 
@@ -388,14 +408,18 @@ class MatchAnalyzer:
                 streak_count += 1
             else:
                 if streak_count >= 3:
-                    swings.append({
-                        "round": r.round_num,
-                        "type": "momentum_shift",
-                        "from_team": streak_team,
-                        "to_team": winner,
-                        "broken_streak": streak_count,
-                        "description": f"{winner} broke {streak_team}'s {streak_count}-round streak",
-                    })
+                    swings.append(
+                        {
+                            "round": r.round_num,
+                            "type": "momentum_shift",
+                            "from_team": streak_team,
+                            "to_team": winner,
+                            "broken_streak": streak_count,
+                            "description": (
+                                f"{winner} broke {streak_team}'s {streak_count}-round streak"
+                            ),
+                        }
+                    )
                 streak_team = winner
                 streak_count = 1
 

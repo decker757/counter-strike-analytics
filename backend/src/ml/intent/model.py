@@ -6,7 +6,7 @@ learned positional embeddings and dual output heads (position regression
 """
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 class IntentTransformer(nn.Module):
@@ -96,9 +96,7 @@ class IntentTransformer(nn.Module):
             elif "pos_embed" in name:
                 nn.init.normal_(param, mean=0.0, std=0.02)
 
-    def forward(
-        self, x: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Forward pass.
 
         Args:
@@ -109,7 +107,7 @@ class IntentTransformer(nn.Module):
             pos_deltas: (batch, 9) — predicted position deltas
             action_logits: (batch, 4) — action class logits
         """
-        batch_size, seq_len, _ = x.shape
+        _batch_size, seq_len, _ = x.shape
 
         # Project input
         x = self.input_proj(x)  # (B, S, d_model)
@@ -131,9 +129,7 @@ class IntentTransformer(nn.Module):
 
         return pos_deltas, action_logits
 
-    def predict(
-        self, x: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def predict(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Inference method — returns absolute positions and action probabilities.
 
         Args:

@@ -1,14 +1,16 @@
 """Feature extraction for ML models."""
 
-from src.parsers import DemoParser
+from typing import ClassVar
+
 from src.models import BuyType
+from src.parsers import DemoParser
 
 
 class RoundFeatureExtractor:
     """Extract features for round-level prediction."""
 
     # Buy type encoding
-    BUY_TYPE_MAP = {
+    BUY_TYPE_MAP: ClassVar[dict] = {
         BuyType.PISTOL: 0,
         BuyType.ECO: 1,
         BuyType.FORCE: 2,
@@ -49,12 +51,10 @@ class RoundFeatureExtractor:
             team1_econ = economy.ct_economy
             team2_econ = economy.t_economy
             team1_side = "CT"
-            team2_side = "T"
         else:
             team1_econ = economy.t_economy
             team2_econ = economy.ct_economy
             team1_side = "T"
-            team2_side = "CT"
 
         # Get previous round result for momentum features
         prev_round_winner = None
@@ -82,11 +82,10 @@ class RoundFeatureExtractor:
                         team1_score += 1
                     else:
                         team2_score += 1
+                elif r.result.winner == "T":
+                    team1_score += 1
                 else:
-                    if r.result.winner == "T":
-                        team1_score += 1
-                    else:
-                        team2_score += 1
+                    team2_score += 1
 
         features = {
             # Round context
@@ -94,7 +93,6 @@ class RoundFeatureExtractor:
             "is_first_half": int(is_first_half),
             "is_pistol": int(round_num in (1, 13)),
             "is_second_pistol": int(round_num == 13),
-
             # Team1 (started CT) features
             "team1_side_is_ct": int(team1_side == "CT"),
             "team1_total_money": team1_econ.total_money,
@@ -104,7 +102,6 @@ class RoundFeatureExtractor:
             "team1_is_eco": int(team1_econ.buy_type == BuyType.ECO),
             "team1_is_force": int(team1_econ.buy_type == BuyType.FORCE),
             "team1_is_full": int(team1_econ.buy_type in (BuyType.FULL, BuyType.BONUS)),
-
             # Team2 (started T) features
             "team2_total_money": team2_econ.total_money,
             "team2_avg_money": team2_econ.average_money,
@@ -113,17 +110,14 @@ class RoundFeatureExtractor:
             "team2_is_eco": int(team2_econ.buy_type == BuyType.ECO),
             "team2_is_force": int(team2_econ.buy_type == BuyType.FORCE),
             "team2_is_full": int(team2_econ.buy_type in (BuyType.FULL, BuyType.BONUS)),
-
             # Relative features
             "money_diff": team1_econ.total_money - team2_econ.total_money,
             "equip_diff": team1_econ.equipment_value - team2_econ.equipment_value,
             "money_ratio": team1_econ.total_money / max(team2_econ.total_money, 1),
-
             # Score features
             "team1_score": team1_score,
             "team2_score": team2_score,
             "score_diff": team1_score - team2_score,
-
             # Momentum features
             "team1_won_prev": int(prev_round_winner == "team1") if prev_round_winner else 0,
             "team2_won_prev": int(prev_round_winner == "team2") if prev_round_winner else 0,

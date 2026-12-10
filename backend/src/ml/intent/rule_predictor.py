@@ -5,7 +5,7 @@ O(N) DataFrame scans on every request.
 """
 
 import math
-from typing import Optional
+from typing import ClassVar
 
 import pandas as pd
 
@@ -30,12 +30,13 @@ class RuleBasedIntentPredictor:
     ROTATING_DIR_CHANGE_MIN = math.radians(60)
     FALLING_BACK_DISPLACEMENT_MIN = 150
 
-    HORIZONS = [64, 128, 192]
+    HORIZONS: ClassVar[list[int]] = [64, 128, 192]
 
     def __init__(self, map_name: str):
         clean_name = map_name.replace("de_", "")
         self.map_name = f"de_{clean_name}"
         from .zone_graph import MapZoneGraph
+
         self.zone_graph = MapZoneGraph(self.map_name)
 
         # Position cache: (tick, steamid) -> (x, y, z, is_alive, team_name, name)
@@ -68,8 +69,11 @@ class RuleBasedIntentPredictor:
         return self._cache.get((tick, str(steamid)))
 
     def predict(
-        self, tick: int, df: pd.DataFrame,
-        team_filter: str = "", steamid_filter: str = "",
+        self,
+        tick: int,
+        df: pd.DataFrame,
+        team_filter: str = "",
+        steamid_filter: str = "",
     ) -> dict:
         """Predict intent for alive players at a given tick.
 
@@ -100,13 +104,17 @@ class RuleBasedIntentPredictor:
             if steamid_filter and sid != steamid_filter:
                 continue
 
-            players.append({
-                "steamid": sid,
-                "name": name,
-                "team": team,
-                "x": x, "y": y, "z": z,
-                "is_ct": team == self.TEAM_CT,
-            })
+            players.append(
+                {
+                    "steamid": sid,
+                    "name": name,
+                    "team": team,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "is_ct": team == self.TEAM_CT,
+                }
+            )
             if team == self.TEAM_CT:
                 ct_alive += 1
             elif team == self.TEAM_T:
@@ -128,24 +136,26 @@ class RuleBasedIntentPredictor:
             action, _ = self._classify_action_fast(
                 p["steamid"], tick, vel_x, vel_y, current_zone, p["is_ct"]
             )
-            speed = math.sqrt(vel_x ** 2 + vel_y ** 2)
+            speed = math.sqrt(vel_x**2 + vel_y**2)
             conf = self._compute_confidence(speed, current_zone, next_zone, action)
 
             action_probs = {"holding": 0.1, "pushing": 0.1, "rotating": 0.1, "falling_back": 0.1}
             action_probs[action] = 0.7
 
-            predictions.append({
-                "steamid": p["steamid"],
-                "name": p["name"],
-                "team": "CT" if p["is_ct"] else "T",
-                "current_position": {"x": p["x"], "y": p["y"], "z": p["z"]},
-                "predictions": pred_path,
-                "action": action,
-                "action_probs": action_probs,
-                "confidence": conf,
-                "current_zone": current_zone,
-                "predicted_zone": next_zone,
-            })
+            predictions.append(
+                {
+                    "steamid": p["steamid"],
+                    "name": p["name"],
+                    "team": "CT" if p["is_ct"] else "T",
+                    "current_position": {"x": p["x"], "y": p["y"], "z": p["z"]},
+                    "predictions": pred_path,
+                    "action": action,
+                    "action_probs": action_probs,
+                    "confidence": conf,
+                    "current_zone": current_zone,
+                    "predicted_zone": next_zone,
+                }
+            )
 
         return {"tick": tick, "players": predictions}
 
@@ -173,12 +183,16 @@ class RuleBasedIntentPredictor:
         return (0.0, 0.0)
 
     def _classify_action_fast(
-        self, steamid: str, tick: int,
-        vel_x: float, vel_y: float,
-        current_zone: Optional[str], is_ct: bool,
+        self,
+        steamid: str,
+        tick: int,
+        vel_x: float,
+        vel_y: float,
+        current_zone: str | None,
+        is_ct: bool,
     ) -> tuple[str, float]:
         """Classify action using cache lookups."""
-        speed = math.sqrt(vel_x ** 2 + vel_y ** 2)
+        speed = math.sqrt(vel_x**2 + vel_y**2)
 
         if speed < self.HOLDING_SPEED_THRESHOLD:
             return (self.ACTION_HOLDING, 0.7)
@@ -230,7 +244,15 @@ class RuleBasedIntentPredictor:
         return end_dist < start_dist
 
     def _extrapolate_path(
-        self, x, y, z, vel_x, vel_y, tick, current_zone, next_zone,
+        self,
+        x,
+        y,
+        z,
+        vel_x,
+        vel_y,
+        tick,
+        current_zone,
+        next_zone,
     ) -> list[dict]:
         predictions = []
         labels = ["+1s", "+2s", "+3s"]
@@ -245,18 +267,20 @@ class RuleBasedIntentPredictor:
                     pull = 0.15 * (1 + i)
                     dx = center[0] - x
                     dy = center[1] - y
-                    dist = math.sqrt(dx ** 2 + dy ** 2)
+                    dist = math.sqrt(dx**2 + dy**2)
                     if dist > 1:
                         adj_vel_x += pull * (dx / dist) * abs(vel_x)
                         adj_vel_y += pull * (dy / dist) * abs(vel_y)
 
-            predictions.append({
-                "horizon": labels[i],
-                "tick": tick + horizon,
-                "x": round(x + adj_vel_x * horizon, 1),
-                "y": round(y + adj_vel_y * horizon, 1),
-                "z": round(z, 1),
-            })
+            predictions.append(
+                {
+                    "horizon": labels[i],
+                    "tick": tick + horizon,
+                    "x": round(x + adj_vel_x * horizon, 1),
+                    "y": round(y + adj_vel_y * horizon, 1),
+                    "z": round(z, 1),
+                }
+            )
         return predictions
 
     def _compute_confidence(self, speed, current_zone, next_zone, action) -> float:

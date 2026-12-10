@@ -106,19 +106,20 @@ def detect_rotation(
 
         if prev_pos is not None:
             distance = math.sqrt(
-                (current_pos[0] - prev_pos[0]) ** 2 +
-                (current_pos[1] - prev_pos[1]) ** 2
+                (current_pos[0] - prev_pos[0]) ** 2 + (current_pos[1] - prev_pos[1]) ** 2
             )
 
             if distance >= distance_threshold:
-                rotations.append({
-                    "start_tick": prev_tick,
-                    "end_tick": frame.tick,
-                    "start_pos": prev_pos,
-                    "end_pos": current_pos,
-                    "distance": distance,
-                    "round_num": frame.round_num,
-                })
+                rotations.append(
+                    {
+                        "start_tick": prev_tick,
+                        "end_tick": frame.tick,
+                        "start_pos": prev_pos,
+                        "end_pos": current_pos,
+                        "distance": distance,
+                        "round_num": frame.round_num,
+                    }
+                )
 
         prev_pos = current_pos
         prev_tick = frame.tick

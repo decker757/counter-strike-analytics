@@ -1,14 +1,12 @@
 """Dataset building utilities for ML training."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 import pandas as pd
 from tqdm import tqdm
 
 from src.parsers import DemoParser
-from src.models import RoundState, EconomyState, BuyType
 
 
 @dataclass
@@ -117,13 +115,14 @@ class DatasetBuilder:
         all_labels = []
         all_metadata = []
 
-        iterator = tqdm(self.demo_paths, desc="Processing demos") if show_progress else self.demo_paths
+        iterator = (
+            tqdm(self.demo_paths, desc="Processing demos") if show_progress else self.demo_paths
+        )
 
         for demo_path in iterator:
             try:
                 parser = DemoParser(demo_path)
                 rounds = parser.get_rounds()
-                economy = parser.get_economy_by_round()
                 map_name = parser.map_name
 
                 extractor = RoundFeatureExtractor(parser)
@@ -136,10 +135,7 @@ class DatasetBuilder:
                     if not include_incomplete:
                         final_round = rounds[-1]
                         if final_round.result:
-                            max_score = max(
-                                final_round.result.ct_score,
-                                final_round.result.t_score
-                            )
+                            max_score = max(final_round.result.ct_score, final_round.result.t_score)
                             if max_score < 13:
                                 break
 
@@ -159,11 +155,13 @@ class DatasetBuilder:
 
                     all_features.append(features)
                     all_labels.append(team1_won)
-                    all_metadata.append({
-                        "round_num": round_num,
-                        "demo_path": str(demo_path),
-                        "map_name": map_name,
-                    })
+                    all_metadata.append(
+                        {
+                            "round_num": round_num,
+                            "demo_path": str(demo_path),
+                            "map_name": map_name,
+                        }
+                    )
 
             except Exception as e:
                 if show_progress:

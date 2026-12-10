@@ -11,37 +11,60 @@ import numpy as np
 import pandas as pd
 from demoparser2 import DemoParser as RawDemoParser
 
-
 # Extended fields for intent prediction — 37 fields covering
 # position, orientation, movement, combat state, perception, game context.
 # These are ALL available from demoparser2 but NOT extracted by the
 # existing DemoParser's PLAYER_FIELDS (which only has 16 fields).
 INTENT_FIELDS = [
     # Position
-    "tick", "steamid", "name", "team_name",
-    "X", "Y", "Z",
+    "tick",
+    "steamid",
+    "name",
+    "team_name",
+    "X",
+    "Y",
+    "Z",
     # Orientation
-    "pitch", "yaw",
+    "pitch",
+    "yaw",
     # Velocity (components)
-    "velocity_X", "velocity_Y", "velocity_Z",
+    "velocity_X",
+    "velocity_Y",
+    "velocity_Z",
     # Alive/health
-    "is_alive", "health",
+    "is_alive",
+    "health",
     # Weapon state
     "active_weapon_name",
-    "is_scoped", "zoom_lvl",
-    "is_in_reload", "shots_fired", "accuracy_penalty",
+    "is_scoped",
+    "zoom_lvl",
+    "is_in_reload",
+    "shots_fired",
+    "accuracy_penalty",
     # Movement state
-    "is_walking", "stamina",
+    "is_walking",
+    "stamina",
     # Objective state
-    "is_defusing", "in_bomb_zone", "which_bomb_zone",
+    "is_defusing",
+    "in_bomb_zone",
+    "which_bomb_zone",
     # Perception
-    "flash_duration", "flash_max_alpha",
+    "flash_duration",
+    "flash_max_alpha",
     # Game context (shared across all players)
-    "game_phase", "is_freeze_period", "is_bomb_planted",
-    "num_player_alive_ct", "num_player_alive_t",
+    "game_phase",
+    "is_freeze_period",
+    "is_bomb_planted",
+    "num_player_alive_ct",
+    "num_player_alive_t",
     # Button states (7 primary buttons)
-    "FORWARD", "LEFT", "RIGHT", "BACK",
-    "FIRE", "RELOAD", "WALK",
+    "FORWARD",
+    "LEFT",
+    "RIGHT",
+    "BACK",
+    "FIRE",
+    "RELOAD",
+    "WALK",
 ]
 
 # Feature dimension after encoding
@@ -50,27 +73,57 @@ FEATURE_DIM = 50
 # Weapon category mapping (active_weapon_name → category index)
 WEAPON_CATEGORIES = {
     # Pistols
-    "usp_silencer": 0, "hkp2000": 0, "glock": 0, "p250": 0,
-    "deagle": 0, "elite": 0, "fiveseven": 0, "tec9": 0,
-    "cz75a": 0, "revolver": 0,
+    "usp_silencer": 0,
+    "hkp2000": 0,
+    "glock": 0,
+    "p250": 0,
+    "deagle": 0,
+    "elite": 0,
+    "fiveseven": 0,
+    "tec9": 0,
+    "cz75a": 0,
+    "revolver": 0,
     # SMGs
-    "mp9": 1, "mac10": 1, "mp7": 1, "mp5sd": 1,
-    "ump45": 1, "p90": 1, "bizon": 1,
+    "mp9": 1,
+    "mac10": 1,
+    "mp7": 1,
+    "mp5sd": 1,
+    "ump45": 1,
+    "p90": 1,
+    "bizon": 1,
     # Rifles
-    "ak47": 2, "m4a1_silencer": 2, "m4a1": 2,
-    "famas": 2, "galilar": 2, "sg556": 2, "aug": 2,
+    "ak47": 2,
+    "m4a1_silencer": 2,
+    "m4a1": 2,
+    "famas": 2,
+    "galilar": 2,
+    "sg556": 2,
+    "aug": 2,
     "ssg08": 2,
     # Snipers
-    "awp": 3, "scar20": 3, "g3sg1": 3,
+    "awp": 3,
+    "scar20": 3,
+    "g3sg1": 3,
     # Shotguns
-    "nova": 4, "xm1014": 4, "mag7": 4, "sawedoff": 4,
+    "nova": 4,
+    "xm1014": 4,
+    "mag7": 4,
+    "sawedoff": 4,
     # Heavy
-    "m249": 5, "negev": 5,
+    "m249": 5,
+    "negev": 5,
     # Grenades
-    "hegrenade": 6, "flashbang": 6, "smokegrenade": 6,
-    "molotov": 6, "incgrenade": 6, "decoy": 6,
+    "hegrenade": 6,
+    "flashbang": 6,
+    "smokegrenade": 6,
+    "molotov": 6,
+    "incgrenade": 6,
+    "decoy": 6,
     # Knife/Other
-    "knife": 7, "knife_t": 7, "taser": 7, "c4": 7,
+    "knife": 7,
+    "knife_t": 7,
+    "taser": 7,
+    "c4": 7,
 }
 NUM_WEAPON_CATS = 8  # 0-7
 
@@ -108,9 +161,11 @@ class IntentFeatureExtractor:
         """
         parser = RawDemoParser(str(self.demo_path))
         df = pd.DataFrame(parser.parse_ticks(INTENT_FIELDS))
-        print(f"IntentFeatureExtractor: parsed {len(df)} rows "
-              f"({len(df['tick'].unique())} ticks, "
-              f"{len(df['steamid'].unique())} players)")
+        print(
+            f"IntentFeatureExtractor: parsed {len(df)} rows "
+            f"({len(df['tick'].unique())} ticks, "
+            f"{len(df['steamid'].unique())} players)"
+        )
         return df
 
     def preprocess(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -161,20 +216,18 @@ class IntentFeatureExtractor:
         flash_max = result["flash_max_alpha"].max() or 255.0
         if flash_max < 1:
             flash_max = 255.0
-        result["feat_flash"] = (
-            result["flash_duration"].fillna(0).clip(0, flash_max) / flash_max
-        )
+        result["feat_flash"] = result["flash_duration"].fillna(0).clip(0, flash_max) / flash_max
 
         # Accuracy penalty: clip to reasonable range
         acc_max = result["accuracy_penalty"].max() or 1.0
-        result["feat_accuracy"] = (
-            result["accuracy_penalty"].fillna(0).clip(0, acc_max) / max(acc_max, 1)
+        result["feat_accuracy"] = result["accuracy_penalty"].fillna(0).clip(0, acc_max) / max(
+            acc_max, 1
         )
 
         # Shots fired: normalize
         shots_max = result["shots_fired"].max() or 1.0
-        result["feat_shots_fired"] = (
-            result["shots_fired"].fillna(0).clip(0, shots_max) / max(shots_max, 1.0)
+        result["feat_shots_fired"] = result["shots_fired"].fillna(0).clip(0, shots_max) / max(
+            shots_max, 1.0
         )
 
         # Zoom level: 0, 1, or 2 → [0, 1]
@@ -199,16 +252,18 @@ class IntentFeatureExtractor:
         # --- Categorical features ---
 
         # Weapon category: one-hot into 8 columns
-        weapon_cat = result["active_weapon_name"].fillna("unknown").apply(
-            lambda w: WEAPON_CATEGORIES.get(w.lower() if isinstance(w, str) else "unknown", 7)
+        weapon_cat = (
+            result["active_weapon_name"]
+            .fillna("unknown")
+            .apply(
+                lambda w: WEAPON_CATEGORIES.get(w.lower() if isinstance(w, str) else "unknown", 7)
+            )
         )
         for c in range(NUM_WEAPON_CATS):
             result[f"feat_weapon_{c}"] = (weapon_cat == c).astype(float)
 
         # Bomb zone: 0=none, 1=A, 2=B → [0, 1]
-        result["feat_bomb_zone"] = (
-            result["which_bomb_zone"].fillna(0).clip(0, 2) / 2.0
-        )
+        result["feat_bomb_zone"] = result["which_bomb_zone"].fillna(0).clip(0, 2) / 2.0
 
         # Game phase: map string to ordinal
         result["feat_game_phase"] = (
@@ -219,12 +274,8 @@ class IntentFeatureExtractor:
         )
 
         # Player counts: normalize by 5
-        result["feat_alive_ct"] = (
-            result["num_player_alive_ct"].fillna(5).clip(0, 5) / 5.0
-        )
-        result["feat_alive_t"] = (
-            result["num_player_alive_t"].fillna(5).clip(0, 5) / 5.0
-        )
+        result["feat_alive_ct"] = result["num_player_alive_ct"].fillna(5).clip(0, 5) / 5.0
+        result["feat_alive_t"] = result["num_player_alive_t"].fillna(5).clip(0, 5) / 5.0
 
         # --- Store scaler stats for inference ---
         self.scaler_stats = {
@@ -240,8 +291,9 @@ class IntentFeatureExtractor:
 
         # Select only the feature columns
         feat_cols = [c for c in result.columns if c.startswith("feat_")]
-        return result[["tick", "steamid", "name", "team_name", "X", "Y", "Z",
-                        "is_alive"] + feat_cols]
+        return result[
+            ["tick", "steamid", "name", "team_name", "X", "Y", "Z", "is_alive", *feat_cols]
+        ]
 
     def build_sequence(
         self,

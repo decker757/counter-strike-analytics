@@ -1,7 +1,7 @@
-import MapCanvas from './components/MapCanvas'
-import { useState, useEffect } from 'react';
-import type { RoundsData, RoundInfo } from "./types/Player"
-import './App.css'
+import MapCanvas from "./components/MapCanvas";
+import { useState, useEffect } from "react";
+import type { RoundsData, RoundInfo } from "./types/Player";
+import "./App.css";
 
 function App() {
   const [currentTick, setCurrentTick] = useState(0);
@@ -38,13 +38,12 @@ function App() {
     }
   };
 
-  // Auto-stop at round end
-  useEffect(() => {
-    if (replayEndTick !== null && currentTick >= replayEndTick) {
-      setIsPlaying(false);
-      setReplayEndTick(null);
-    }
-  }, [currentTick, replayEndTick]);
+  // Auto-stop at round end. Updating state during render rather than in an effect is
+  // React's documented pattern for this: it skips rendering one extra tick first.
+  if (replayEndTick !== null && currentTick >= replayEndTick) {
+    setIsPlaying(false);
+    setReplayEndTick(null);
+  }
 
   // Tick playback timer
   useEffect(() => {
@@ -65,18 +64,16 @@ function App() {
 
   return (
     <div>
-      <div style={{ padding: '20px', textAlign: 'center' }}>
+      <div style={{ padding: "20px", textAlign: "center" }}>
         <h2>CS2 Match Analysis</h2>
         <p>Current Tick: {currentTick}</p>
 
-        <button onClick={() => setIsPlaying(!isPlaying)}>
-          {isPlaying ? 'Pause' : 'Play'}
-        </button>
+        <button onClick={() => setIsPlaying(!isPlaying)}>{isPlaying ? "Pause" : "Play"}</button>
 
         <select onChange={(e) => setPlaybackSpeed(Number(e.target.value))}>
-          <option value='1'>1x Speed</option>
-          <option value='2'>2x Speed</option>
-          <option value='4'>4x Speed</option>
+          <option value="1">1x Speed</option>
+          <option value="2">2x Speed</option>
+          <option value="4">4x Speed</option>
         </select>
 
         <select
@@ -97,7 +94,7 @@ function App() {
           disabled={replayRound === 0}
           style={{
             opacity: replayRound === 0 ? 0.5 : 1,
-            cursor: replayRound === 0 ? 'default' : 'pointer',
+            cursor: replayRound === 0 ? "default" : "pointer",
           }}
         >
           Replay
@@ -106,7 +103,7 @@ function App() {
 
       <MapCanvas currentTick={currentTick} />
     </div>
-  )
+  );
 }
 
-export default App
+export default App;

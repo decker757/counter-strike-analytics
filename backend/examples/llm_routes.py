@@ -13,10 +13,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import examples.position_analysis as pa
 from src.ml.intent.llm.client import LLMClient
 from src.ml.intent.llm.prompts import (
+    COACH_QUERY_PROMPT,
+    COACH_SYSTEM_PROMPT,
     EXPLAIN_INTENT_PROMPT,
     ROUND_NARRATIVE_PROMPT,
-    COACH_SYSTEM_PROMPT,
-    COACH_QUERY_PROMPT,
 )
 from src.ml.intent.llm.state_serializer import GameStateSerializer
 
@@ -41,8 +41,9 @@ async def get_llm_status():
     return {
         "available": available,
         "model": client.model,
-        "message": "Ollama is running and model is ready." if available
-                   else f"Ollama not available. Install: ollama pull {client.model}",
+        "message": "Ollama is running and model is ready."
+        if available
+        else f"Ollama not available. Install: ollama pull {client.model}",
     }
 
 
@@ -71,6 +72,7 @@ async def explain_tick(tick: int):
     intent_data = None
     try:
         from examples.intent_routes import _get_rule_predictor
+
         predictor = _get_rule_predictor()
         intent_data = predictor.predict(tick, df)
     except Exception:
@@ -136,7 +138,13 @@ async def narrate_round(round_num: int):
         for i, r in enumerate(round_numbers):
             if int(r) == round_num:
                 start = int(tick_boundaries[i])
-                end = int(tick_boundaries[i + 1] - 1) if i + 1 < len(tick_boundaries) else int(pa.df["tick"].max()) if not pa.df.empty else "?"
+                end = (
+                    int(tick_boundaries[i + 1] - 1)
+                    if i + 1 < len(tick_boundaries)
+                    else int(pa.df["tick"].max())
+                    if not pa.df.empty
+                    else "?"
+                )
                 round_info = {"round_num": round_num, "start_tick": start, "end_tick": end}
                 break
     except Exception:
@@ -182,9 +190,7 @@ async def chat_with_coach(request: dict):
     # Build match context
     df = pa.df
     serializer = GameStateSerializer()
-    match_context = serializer.serialize_match_context(
-        df, map_name=pa.map_name
-    )
+    match_context = serializer.serialize_match_context(df, map_name=pa.map_name)
 
     prompt = COACH_QUERY_PROMPT.format(
         match_context=match_context,

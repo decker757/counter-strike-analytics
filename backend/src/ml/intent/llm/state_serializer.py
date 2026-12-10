@@ -34,8 +34,8 @@ class GameStateSerializer:
         if tick_data.empty:
             return f"[No data available at tick {tick}]"
 
-        alive = tick_data[tick_data["is_alive"] == True]
-        dead = tick_data[tick_data["is_alive"] == False]
+        alive = tick_data[tick_data["is_alive"].eq(True)]
+        dead = tick_data[tick_data["is_alive"].eq(False)]
 
         lines = [f"**Tick {tick}**"]
 
@@ -70,7 +70,7 @@ class GameStateSerializer:
 
         # Game context (if available from extended fields)
         sample = tick_data.iloc[0]
-        if "is_bomb_planted" in sample and sample["is_bomb_planted"]:
+        if sample.get("is_bomb_planted"):
             lines.append("\n**Bomb planted!**")
 
         return "\n".join(lines)
