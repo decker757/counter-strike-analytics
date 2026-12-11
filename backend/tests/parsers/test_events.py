@@ -1,7 +1,8 @@
 import pytest
 
 from src.models import Kill, RoundEndReason
-from src.parsers import DemoParser, detect_trade_kills, get_multikills
+from src.parsers import detect_trade_kills, get_multikills
+from src.parsers.rounds import parse_round_end_reason
 
 
 def kill(round_num, tick, attacker, victim, attacker_team="CT", victim_team="T"):
@@ -58,4 +59,4 @@ def test_trade_kill_within_window():
     ],
 )
 def test_round_end_reason(reason, winner, expected):
-    assert DemoParser._parse_round_end_reason(reason, winner) == expected
+    assert parse_round_end_reason(reason, winner) == expected
