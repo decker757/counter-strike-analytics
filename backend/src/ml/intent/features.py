@@ -1,7 +1,7 @@
 """Feature extraction for tick-level intent prediction.
 
-Calls demoparser2 directly with extended fields (35+) not used by the
-existing DemoParser. Builds normalized feature vectors and sliding
+Asks DemoParser for extended fields (35+) that the web server and the
+analysis code don't load. Builds normalized feature vectors and sliding
 time-windows for sequence model training.
 """
 
@@ -9,12 +9,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from demoparser2 import DemoParser as RawDemoParser
+
+from src.parsers import DemoParser
 
 # Extended fields for intent prediction — 37 fields covering
 # position, orientation, movement, combat state, perception, game context.
-# These are ALL available from demoparser2 but NOT extracted by the
-# existing DemoParser's PLAYER_FIELDS (which only has 16 fields).
+# All are available from the demo parser; DemoParser.PLAYER_FIELDS has only 16.
 INTENT_FIELDS = [
     # Position
     "tick",
@@ -139,9 +139,8 @@ GAME_PHASE_MAP = {
 class IntentFeatureExtractor:
     """Extracts and normalizes features for tick-level intent prediction.
 
-    Uses raw demoparser2 (NOT the project's DemoParser) to access the
-    full 170+ field set. Builds preprocessed DataFrames and sliding
-    window sequences for training and inference.
+    Loads the extended INTENT_FIELDS through DemoParser.get_ticks. Builds
+    preprocessed DataFrames and sliding window sequences for training and inference.
     """
 
     def __init__(self, demo_path: str | Path):
@@ -157,10 +156,9 @@ class IntentFeatureExtractor:
         """Parse the demo with extended intent fields.
 
         Returns:
-            Raw DataFrame with 37 columns from demoparser2
+            Raw DataFrame with the INTENT_FIELDS columns plus round_num
         """
-        parser = RawDemoParser(str(self.demo_path))
-        df = pd.DataFrame(parser.parse_ticks(INTENT_FIELDS))
+        df = DemoParser(self.demo_path).get_ticks(INTENT_FIELDS)
         print(
             f"IntentFeatureExtractor: parsed {len(df)} rows "
             f"({len(df['tick'].unique())} ticks, "
