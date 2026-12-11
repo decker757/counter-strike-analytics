@@ -68,9 +68,13 @@ def build_rounds(
 
     rounds: list[RoundState] = []
     scores = dict.fromkeys(_SIDES, 0)
-    start_tick = match_start
+    previous_end: int | None = None
     for round_num, end in enumerate(real_ends.itertuples(index=False), start=1):
         end_tick = int(end.tick)
+        if previous_end is None:
+            start_tick = match_start
+        else:
+            start_tick = _round_start_tick(start_ticks, previous_end, end_tick)
         rounds.append(
             RoundState(
                 round_num=round_num,
@@ -80,8 +84,7 @@ def build_rounds(
                 result=_round_result(round_num, str(end.winner), str(end.reason), scores),
             )
         )
-        next_start = _first_tick_after(start_ticks, end_tick)
-        start_tick = next_start if next_start is not None else end_tick + 1
+        previous_end = end_tick
 
     cut_off = _cut_off_round(rounds, start_ticks, freeze_ticks)
     if cut_off is not None:
@@ -136,6 +139,21 @@ def _first_tick_between(sorted_ticks: np.ndarray, start: int, end: int | None) -
     found = _first_tick_after(sorted_ticks, start - 1)
     if found is None or (end is not None and found > end):
         return None
+    return found
+
+
+def _round_start_tick(start_ticks: np.ndarray, previous_end: int, end_tick: int) -> int:
+    """First round_start between the previous round's end and this round's end.
+
+    Bounded by this round's end so a missing round_start can't borrow the next round's.
+    """
+    found = _first_tick_between(start_ticks, previous_end + 1, end_tick - 1)
+    if found is None:
+        logger.warning(
+            f"No round_start between ticks {previous_end} and {end_tick}; "
+            f"starting that round at {previous_end + 1}"
+        )
+        return previous_end + 1
     return found
 
 

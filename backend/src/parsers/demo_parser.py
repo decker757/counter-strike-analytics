@@ -20,6 +20,9 @@ from src.models import (
 )
 from src.parsers import rounds as round_builder
 from src.utils.config import get_economy_config
+from src.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 # What an empty event frame looks like, so round building can treat "never fired" uniformly
 _NO_EVENTS_COLUMNS = ["tick"]
@@ -106,7 +109,8 @@ class DemoParser:
         """The event's rows, or an empty frame when the demo never fired it."""
         try:
             events = self._parser.parse_event(event_name)
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Could not parse {event_name} events; treating them as absent: {e}")
             return pd.DataFrame(columns=_NO_EVENTS_COLUMNS)
         if not isinstance(events, pd.DataFrame) or events.empty:
             return pd.DataFrame(columns=_NO_EVENTS_COLUMNS)
@@ -175,8 +179,8 @@ class DemoParser:
                         # so it's left unset; callers find the site from the position.
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_planted events: {e}")
 
         # Bomb defused
         try:
@@ -192,8 +196,8 @@ class DemoParser:
                         player_name=row.get("user_name"),
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_defused events: {e}")
 
         # Bomb exploded
         try:
@@ -207,8 +211,8 @@ class DemoParser:
                         event_type="explode",
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_exploded events: {e}")
 
         return sorted(events, key=lambda e: e.tick)
 

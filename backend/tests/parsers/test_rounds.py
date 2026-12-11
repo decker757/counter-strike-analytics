@@ -92,3 +92,15 @@ def test_rounds_for_ticks():
 
     # 6100 and 6475 fall after round 1 is decided but before round 2 starts
     assert rounds_for_ticks(rounds, tick_series).tolist() == [0, 0, 1, 1, 1, 2, 2]
+
+
+def test_missing_round_start_does_not_borrow_the_next_rounds_start():
+    # Round 3's round_start is missing; 310 belongs to the round after it
+    rounds = build_rounds(
+        match_starts=ticks(0),
+        round_starts=ticks(110, 310),
+        round_ends=ends((100, "CT", "t_killed"), (200, "T", "ct_killed"), (300, "CT", "t_killed")),
+        freeze_ends=ticks(),
+    )
+
+    assert summary(rounds) == [(1, 0, 100), (2, 110, 200), (3, 201, 300), (4, 310, None)]
