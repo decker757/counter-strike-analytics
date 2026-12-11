@@ -53,3 +53,10 @@ def test_get_ticks_adds_round_num(parser: DemoParser):
     rounds_at_6100 = ticks.loc[ticks["tick"] == 6100, "round_num"]
     assert not rounds_at_6100.empty
     assert (rounds_at_6100 == 1).all()
+
+
+def test_bomb_plants_are_returned(parser: DemoParser):
+    plants = [e for e in parser.get_bomb_events() if e.event_type == "plant"]
+
+    # The demo has 10 bomb_planted events (one per planted round)
+    assert len(plants) == 10

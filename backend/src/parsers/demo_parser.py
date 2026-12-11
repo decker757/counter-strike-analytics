@@ -171,7 +171,8 @@ class DemoParser:
                         x=float(row.get("user_X", 0)),
                         y=float(row.get("user_Y", 0)),
                         z=float(row.get("user_Z", 0)),
-                        site=row.get("site"),
+                        # demoparser2's "site" is an entity index (e.g. 435), not "A"/"B",
+                        # so it's left unset; callers find the site from the position.
                     )
                 )
         except Exception:

@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import uvicorn
 from fastapi import FastAPI
@@ -10,7 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from demoparser2 import DemoParser
+from src.models import RoundState
+from src.parsers import DemoParser
+from src.parsers.rounds import round_spans
+
+PLAYER_FIELDS = ["tick", "steamid", "name", "team_name", "X", "Y", "Z", "is_alive"]
 
 map_name = ""
 
@@ -23,13 +26,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-df = pd.DataFrame()
+df = pd.DataFrame()  # one row per player per tick, with a round_num column (0 = warmup)
+parser: DemoParser | None = None
+rounds: list[RoundState] = []
 
-# Round boundary arrays (tick -> round number mapping)
-# tick_boundaries[i] = tick where round (i+1) starts
-tick_boundaries = np.array([])
-round_numbers = np.array([])  # corresponding round numbers
-available_rounds = []  # list of round numbers for the dropdown (excluding warmup)
+
+def current_round_spans() -> list[tuple[int, int, int]]:
+    """(round_num, start_tick, span_end_tick) for the loaded demo; [] before loading."""
+    if df.empty:
+        return []
+    return round_spans(rounds, int(df["tick"].max()))
 
 
 @app.get("/api/state/{tick}")
@@ -39,7 +45,8 @@ async def get_tick_state(tick: int):
         return {"error": "No data loaded"}
 
     # Filter for just the players at this specific tick
-    tick_data = df[df["tick"] == tick].copy()
+    # round_num is for filtering; it isn't part of this response
+    tick_data = df[df["tick"] == tick].drop(columns="round_num")
     # Steamids are 64-bit; as JSON numbers they lose precision in JavaScript.
     tick_data["steamid"] = tick_data["steamid"].astype(str)
     return tick_data.to_dict(orient="records")
@@ -64,39 +71,14 @@ async def get_players():
 @app.get("/api/rounds")
 async def get_rounds():
     """Return available rounds with their tick ranges."""
-    global tick_boundaries, round_numbers, df
     if df.empty:
         return {"rounds": []}
-
-    # Build tick ranges for each round
-    rounds_info = []
-    for i, r in enumerate(round_numbers):
-        start = int(tick_boundaries[i])
-        # End tick is the next boundary minus 1, or the last tick in the demo
-        if i + 1 < len(tick_boundaries):
-            end = int(tick_boundaries[i + 1]) - 1
-        else:
-            end = int(df["tick"].max())
-        rounds_info.append(
-            {
-                "round_num": int(r),
-                "start_tick": start,
-                "end_tick": end,
-            }
-        )
-    return {"rounds": rounds_info}
-
-
-def _get_round_for_tick(tick: int) -> int:
-    """Map a tick value to its round number. Returns 0 for warmup."""
-    global tick_boundaries, round_numbers
-    if len(tick_boundaries) == 0:
-        return 0
-    # Find the last boundary that is <= tick
-    idx = np.searchsorted(tick_boundaries, tick, side="right") - 1
-    if idx < 0:
-        return 0  # before first boundary = warmup
-    return int(round_numbers[idx])
+    return {
+        "rounds": [
+            {"round_num": round_num, "start_tick": start, "end_tick": end}
+            for round_num, start, end in current_round_spans()
+        ]
+    }
 
 
 @app.get("/api/heatmap")
@@ -128,12 +110,9 @@ async def get_heatmap(steamid: str = "", team: str = "", sample_rate: int = 64, 
 
     # Filter by round if specified, otherwise exclude warmup (round 0)
     if round_num > 0:
-        mask = np.array([_get_round_for_tick(t) == round_num for t in player_data["tick"]])
-        player_data = player_data[mask]
+        player_data = player_data[player_data["round_num"] == round_num]
     else:
-        # Default: exclude warmup (round 0), include all real rounds (1+)
-        mask = np.array([_get_round_for_tick(t) > 0 for t in player_data["tick"]])
-        player_data = player_data[mask]
+        player_data = player_data[player_data["round_num"] > 0]
 
     if player_data.empty:
         return {"positions": [], "steamid": steamid, "team": team, "round_num": round_num}
@@ -150,71 +129,20 @@ async def get_heatmap(steamid: str = "", team: str = "", sample_rate: int = 64, 
 
 
 def load_and_start(demo_path: str):
-    global df, map_name, tick_boundaries, round_numbers, available_rounds
+    global df, map_name, parser, rounds
     print(f"Parsing demo: {demo_path}")
-
-    # Use the fields from your project schema
-    PLAYER_FIELDS = ["tick", "steamid", "name", "team_name", "X", "Y", "Z", "is_alive"]
 
     parser = DemoParser(demo_path)
     print("Extracting ticks... this may take a moment.")
-    df = pd.DataFrame(parser.parse_ticks(PLAYER_FIELDS))
+    df = parser.get_ticks(PLAYER_FIELDS)
     print(f"Ready! Loaded {len(df)} rows.")
 
-    header = parser.parse_header()
-    map_name = header.get("map_name", "unknown")
+    map_name = parser.map_name
     print(f"Map: {map_name}")
 
-    # Build round boundaries
-    # CS2 event structure:
-    #   round_start: round 1 ticks are warmup, rounds 2+ are real game rounds
-    #   round_end:   round_end[N] marks end of actual round N-1 (e.g. round_end[2] = round 1 end)
-    #   round_announce_match_start: the tick where the pistol round officially begins
-    print("Building round boundaries...")
+    rounds = parser.get_rounds()
+    print(f"Rounds: {len(rounds)}")
 
-    # Get match start (end of warmup)
-    match_start_events = parser.parse_event("round_announce_match_start")
-    warmup_end_tick = (
-        int(match_start_events["tick"].values[0]) if len(match_start_events) > 0 else 0
-    )
-    print(f"Warmup ends at tick {warmup_end_tick}")
-
-    round_ends = parser.parse_event("round_end").sort_values("tick")
-
-    # Build mapping: round N starts at tick X
-    # Round 1 (pistol): warmup_end_tick → first round_end tick
-    # Round N (N>=2):  round_start[N] → round_end[N+1]
-    round_starts_df = parser.parse_event("round_start")
-    # For rounds 2+, get the start tick from round_start
-    starts_lookup = {}
-    for _, row in round_starts_df.iterrows():
-        r = int(row["round"])
-        if r >= 2:  # only real rounds (round_start round 1 = warmup)
-            starts_lookup[r] = int(row["tick"])
-
-    # Round 1 entry
-    tick_boundaries_list = [warmup_end_tick]
-    round_numbers_list = [1]
-
-    # Add rounds 2+ from round_start/round_end
-    ends_by_round = {}
-    for _, row in round_ends.iterrows():
-        ends_by_round[int(row["round"])] = int(row["tick"])
-
-    num_real_rounds = len(round_ends)  # round_end has entries for rounds 2..N+1
-    for r in range(2, num_real_rounds + 2):  # actual game rounds 2, 3, ...
-        if r in starts_lookup:
-            tick_boundaries_list.append(starts_lookup[r])
-            round_numbers_list.append(r)
-
-    tick_boundaries = np.array(tick_boundaries_list)
-    round_numbers = np.array(round_numbers_list)
-
-    # Build available rounds list (all real rounds including pistol round 1)
-    available_rounds = list(range(1, num_real_rounds + 1))
-    print(f"Rounds available: {available_rounds}")
-
-    # Start the server
     uvicorn.run(app, host="0.0.0.0", port=8000)
 
 
