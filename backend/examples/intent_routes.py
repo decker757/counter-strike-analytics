@@ -67,51 +67,6 @@ def _get_ml_inference() -> IntentInference:
     return _ml_inference
 
 
-@pa.app.get("/api/intent/{tick}")
-async def get_intent(
-    tick: int,
-    team: str = "",
-    steamid: str = "",
-):
-    """Predict player intent at a given tick.
-
-    Query params:
-      team: filter by team ("CT" or "TERRORIST"), empty = both
-      steamid: filter by specific player, empty = all
-
-    Uses ML model if trained, falls back to rule-based predictor.
-    """
-    df = pa.df  # Access at request time (not import time)
-    if df.empty:
-        return {"error": "No data loaded", "tick": tick, "players": []}
-
-    # Try ML first
-    if _ml_inference is not None and _ml_inference._is_trained:
-        try:
-            result = _ml_inference.predict(tick)
-            if team or steamid:
-                result["players"] = [
-                    p
-                    for p in result["players"]
-                    if (not team or p["team"] == ("CT" if team == "CT" else "T"))
-                    and (not steamid or p["steamid"] == steamid)
-                ]
-            return result
-        except Exception:
-            pass  # Fall through to rule-based
-
-    # Fall back to rule-based
-    predictor = _get_rule_predictor()
-    if predictor is not None:
-        try:
-            return predictor.predict(tick, df, team_filter=team, steamid_filter=steamid)
-        except Exception as e:
-            return {"error": f"Prediction failed: {e}", "tick": tick, "players": []}
-
-    # Ultimate fallback: simple velocity extrapolation (works on any map, no zones)
-    return _simple_intent_predict(tick, df, team, steamid)
-
-
 @pa.app.get("/api/intent/zones")
 async def get_intent_zones():
     """Return zone definitions for the current map."""
@@ -169,6 +124,54 @@ async def get_intent_model_info():
         "rule_based": rule_info,
         "supported_maps": ["de_inferno", "de_dust2"],
     }
+
+
+# Registered after /api/intent/zones and /api/intent/model-info on purpose: FastAPI
+# matches routes in registration order, so declaring {tick} first would capture
+# "zones" and "model-info" as ticks and answer 422.
+@pa.app.get("/api/intent/{tick}")
+async def get_intent(
+    tick: int,
+    team: str = "",
+    steamid: str = "",
+):
+    """Predict player intent at a given tick.
+
+    Query params:
+      team: filter by team ("CT" or "TERRORIST"), empty = both
+      steamid: filter by specific player, empty = all
+
+    Uses ML model if trained, falls back to rule-based predictor.
+    """
+    df = pa.df  # Access at request time (not import time)
+    if df.empty:
+        return {"error": "No data loaded", "tick": tick, "players": []}
+
+    # Try ML first
+    if _ml_inference is not None and _ml_inference._is_trained:
+        try:
+            result = _ml_inference.predict(tick)
+            if team or steamid:
+                result["players"] = [
+                    p
+                    for p in result["players"]
+                    if (not team or p["team"] == ("CT" if team == "CT" else "T"))
+                    and (not steamid or p["steamid"] == steamid)
+                ]
+            return result
+        except Exception:
+            pass  # Fall through to rule-based
+
+    # Fall back to rule-based
+    predictor = _get_rule_predictor()
+    if predictor is not None:
+        try:
+            return predictor.predict(tick, df, team_filter=team, steamid_filter=steamid)
+        except Exception as e:
+            return {"error": f"Prediction failed: {e}", "tick": tick, "players": []}
+
+    # Ultimate fallback: simple velocity extrapolation (works on any map, no zones)
+    return _simple_intent_predict(tick, df, team, steamid)
 
 
 def _simple_intent_predict(tick: int, df, team: str, steamid: str) -> dict:

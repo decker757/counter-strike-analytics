@@ -1,10 +1,8 @@
-"""Intent helpers. src.ml.intent imports torch, which isn't in requirements.txt yet."""
+"""Intent helpers: geometry and zone-graph navigation."""
 
 import math
 
 import pytest
-
-pytest.importorskip("torch")
 
 from src.ml.intent.geometry import turn_angle
 from src.ml.intent.zone_graph import MapZoneGraph
