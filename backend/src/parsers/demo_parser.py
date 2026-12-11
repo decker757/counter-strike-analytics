@@ -14,27 +14,18 @@ from src.models import (
     Match,
     PlayerFrame,
     PlayerState,
-    RoundEndReason,
-    RoundResult,
     RoundState,
     Team,
     TeamEconomy,
 )
+from src.parsers import rounds as round_builder
 from src.utils.config import get_economy_config
+from src.utils.logging import get_logger
 
-# Checked in order: the first rule with a keyword in the CS2 reason string wins.
-# Order matters: "t_win" is also a substring of "ct_win".
-_REASON_KEYWORDS = [
-    (("bomb_exploded", "target_bombed"), RoundEndReason.T_WIN_BOMB),
-    (("bomb_defused", "defuse"), RoundEndReason.CT_WIN_DEFUSE),
-    (("time", "round_draw"), RoundEndReason.CT_WIN_TIME),
-    (("ct_killed", "ct_win"), RoundEndReason.CT_WIN_ELIMINATION),
-    (("t_killed", "t_win"), RoundEndReason.T_WIN_ELIMINATION),
-]
-_ELIMINATION_BY_WINNER = {
-    "CT": RoundEndReason.CT_WIN_ELIMINATION,
-    "T": RoundEndReason.T_WIN_ELIMINATION,
-}
+logger = get_logger(__name__)
+
+# What an empty event frame looks like, so round building can treat "never fired" uniformly
+_NO_EVENTS_COLUMNS = ["tick"]
 
 
 class DemoParser:
@@ -84,118 +75,59 @@ class DemoParser:
         return self._header.get("tickrate", 64)
 
     def get_rounds(self) -> list[RoundState]:
-        """Parse and return round information."""
-        if self._rounds is not None:
-            return self._rounds
-
-        round_start = self._parser.parse_event("round_start")
-        round_end = self._parser.parse_event("round_end")
-
-        try:
-            round_freeze_end = self._parser.parse_event("round_freeze_end")
-        except Exception:
-            round_freeze_end = pd.DataFrame(columns=["tick"])
-
-        # Deduplicate by taking the last occurrence of each round
-        round_start = round_start.drop_duplicates(subset=["round"], keep="last")
-        round_end_dedup = round_end.drop_duplicates(subset=["round"], keep="last")
-
-        # Use round_end as the authoritative source for which rounds were played
-        # (round_start may have warmup rounds, round_end only has real rounds)
-        all_round_nums = sorted(round_end_dedup["round"].unique())
-
-        rounds = []
-        ct_score = 0
-        t_score = 0
-
-        for round_num in all_round_nums:
-            # Find round_start for this round (if exists)
-            start_row = round_start[round_start["round"] == round_num]
-            if len(start_row) > 0:
-                start_tick = int(start_row["tick"].iloc[0])
-            else:
-                # Estimate from previous round or use round_end tick
-                start_tick = None
-
-            # Find round_end for this round
-            end_row = round_end_dedup[round_end_dedup["round"] == round_num]
-            end_tick = int(end_row["tick"].iloc[0]) if len(end_row) > 0 else None
-
-            # Find freeze end tick
-            if start_tick is not None:
-                freeze_row = round_freeze_end[
-                    (round_freeze_end["tick"] > start_tick)
-                    & (round_freeze_end["tick"] < (end_tick or float("inf")))
-                ].head(1)
-                freeze_end_tick = int(freeze_row["tick"].iloc[0]) if len(freeze_row) > 0 else None
-            else:
-                freeze_end_tick = None
-
-            # Parse result from round_end
-            result = None
-            if len(end_row) > 0:
-                # CS2 returns winner as string "CT" or "T"
-                winner = str(end_row["winner"].iloc[0]).upper()
-                if winner not in ("CT", "T"):
-                    winner = "unknown"
-
-                # CS2 returns reason as string like "ct_killed", "t_killed", "bomb_exploded", etc.
-                reason_str = str(end_row["reason"].iloc[0]).lower()
-                end_reason = self._parse_round_end_reason(reason_str, winner)
-
-                # Update scores
-                if winner == "CT":
-                    ct_score += 1
-                elif winner == "T":
-                    t_score += 1
-
-                result = RoundResult(
-                    round_num=int(round_num),
-                    winner=winner,
-                    end_reason=end_reason,
-                    ct_score=ct_score,
-                    t_score=t_score,
-                )
-
-            rounds.append(
-                RoundState(
-                    round_num=int(round_num),
-                    start_tick=start_tick or (end_tick - 10000 if end_tick else 0),
-                    end_tick=end_tick,
-                    freeze_end_tick=freeze_end_tick,
-                    result=result,
-                )
+        """Rounds in play order, built from round events by tick (see src.parsers.rounds)."""
+        if self._rounds is None:
+            self._rounds = round_builder.build_rounds(
+                match_starts=self._parse_event_or_empty("round_announce_match_start"),
+                round_starts=self._parse_event_or_empty("round_start"),
+                round_ends=self._parse_event_or_empty("round_end"),
+                freeze_ends=self._parse_event_or_empty("round_freeze_end"),
             )
+        return self._rounds
 
-        self._rounds = rounds
-        return rounds
+    def round_spans(self, last_tick: int) -> list[tuple[int, int, int]]:
+        """(round_num, start_tick, span_end_tick) per round; spans include the round-over time."""
+        return round_builder.round_spans(self.get_rounds(), last_tick)
 
-    @staticmethod
-    def _parse_round_end_reason(reason: str, winner: str) -> RoundEndReason:
-        """Convert CS2 reason string to RoundEndReason enum."""
-        reason = reason.lower()
-        for keywords, end_reason in _REASON_KEYWORDS:
-            if any(keyword in reason for keyword in keywords):
-                return end_reason
-        # No recognisable reason: assume an elimination by whoever won
-        return _ELIMINATION_BY_WINNER.get(winner, RoundEndReason.UNKNOWN)
+    def rounds_for_ticks(self, ticks: pd.Series) -> pd.Series:
+        """Round number for each tick; 0 before round 1 (warmup)."""
+        return round_builder.rounds_for_ticks(self.get_rounds(), ticks)
+
+    def get_ticks(self, fields: list[str]) -> pd.DataFrame:
+        """Per-tick player data with demoparser2's own column names, plus `round_num`."""
+        ticks = pd.DataFrame(self._parser.parse_ticks(fields))
+        ticks["round_num"] = self.rounds_for_ticks(ticks["tick"])
+        return ticks
+
+    def _events_with_rounds(self, event_name: str) -> pd.DataFrame:
+        """The event's rows (possibly none) with a `round_num` column."""
+        events = self._parse_event_or_empty(event_name)
+        events["round_num"] = self.rounds_for_ticks(events["tick"])
+        return events
+
+    def _parse_event_or_empty(self, event_name: str) -> pd.DataFrame:
+        """The event's rows, or an empty frame when the demo never fired it."""
+        try:
+            events = self._parser.parse_event(event_name)
+        except Exception as e:
+            logger.warning(f"Could not parse {event_name} events; treating them as absent: {e}")
+            return pd.DataFrame(columns=_NO_EVENTS_COLUMNS)
+        if not isinstance(events, pd.DataFrame) or events.empty:
+            return pd.DataFrame(columns=_NO_EVENTS_COLUMNS)
+        return events
 
     def get_kills(self) -> list[Kill]:
         """Parse and return all kills."""
         if self._kills is not None:
             return self._kills
 
-        kills_df = self._parser.parse_event("player_death")
-        rounds = self.get_rounds()
+        kills_df = self._events_with_rounds("player_death")
 
         kills = []
         for _, row in kills_df.iterrows():
-            tick = int(row["tick"])
-            round_num = self._tick_to_round(tick, rounds)
-
             kill = Kill(
-                tick=tick,
-                round_num=round_num,
+                tick=int(row["tick"]),
+                round_num=int(row["round_num"]),
                 attacker_steamid=str(row.get("attacker_steamid"))
                 if pd.notna(row.get("attacker_steamid"))
                 else None,
@@ -230,57 +162,57 @@ class DemoParser:
 
         # Bomb planted
         try:
-            planted = self._parser.parse_event("bomb_planted")
-            rounds = self.get_rounds()
+            planted = self._events_with_rounds("bomb_planted")
             for _, row in planted.iterrows():
                 tick = int(row["tick"])
                 events.append(
                     BombEvent(
                         tick=tick,
-                        round_num=self._tick_to_round(tick, rounds),
+                        round_num=int(row["round_num"]),
                         event_type="plant",
                         player_steamid=str(row.get("user_steamid")),
                         player_name=row.get("user_name"),
                         x=float(row.get("user_X", 0)),
                         y=float(row.get("user_Y", 0)),
                         z=float(row.get("user_Z", 0)),
-                        site=row.get("site"),
+                        # demoparser2's "site" is an entity index (e.g. 435), not "A"/"B",
+                        # so it's left unset; callers find the site from the position.
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_planted events: {e}")
 
         # Bomb defused
         try:
-            defused = self._parser.parse_event("bomb_defused")
+            defused = self._events_with_rounds("bomb_defused")
             for _, row in defused.iterrows():
                 tick = int(row["tick"])
                 events.append(
                     BombEvent(
                         tick=tick,
-                        round_num=self._tick_to_round(tick, rounds),
+                        round_num=int(row["round_num"]),
                         event_type="defuse",
                         player_steamid=str(row.get("user_steamid")),
                         player_name=row.get("user_name"),
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_defused events: {e}")
 
         # Bomb exploded
         try:
-            exploded = self._parser.parse_event("bomb_exploded")
+            exploded = self._events_with_rounds("bomb_exploded")
             for _, row in exploded.iterrows():
                 tick = int(row["tick"])
                 events.append(
                     BombEvent(
                         tick=tick,
-                        round_num=self._tick_to_round(tick, rounds),
+                        round_num=int(row["round_num"]),
                         event_type="explode",
                     )
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read bomb_exploded events: {e}")
 
         return sorted(events, key=lambda e: e.tick)
 
@@ -299,11 +231,7 @@ class DemoParser:
         Returns:
             List of PlayerFrame objects with all player states per tick
         """
-        df = self._parser.parse_ticks(self.PLAYER_FIELDS)
-        round_states = self.get_rounds()
-
-        # Add round number to each row
-        df["round_num"] = df["tick"].apply(lambda t: self._tick_to_round(t, round_states))
+        df = self.get_ticks(self.PLAYER_FIELDS)
 
         # Filter by rounds if specified
         if rounds:
@@ -459,13 +387,6 @@ class DemoParser:
             ct_score=ct_score,
             t_score=t_score,
         )
-
-    def _tick_to_round(self, tick: int, rounds: list[RoundState]) -> int:
-        """Map a tick to its round number."""
-        for r in rounds:
-            if r.start_tick <= tick and (r.end_tick is None or tick <= r.end_tick):
-                return r.round_num
-        return 0  # Pre-game or unknown
 
     def _normalize_team(self, team_name: str | None) -> str:
         """Normalize team name to CT or T."""

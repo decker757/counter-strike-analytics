@@ -130,25 +130,11 @@ async def narrate_round(round_num: int):
     # Gather round data from position_analysis globals
     serializer = GameStateSerializer()
 
-    # Build round info from available boundaries
     round_info = {"round_num": round_num, "start_tick": "?", "end_tick": "?"}
-    try:
-        tick_boundaries = pa.tick_boundaries
-        round_numbers = pa.round_numbers
-        for i, r in enumerate(round_numbers):
-            if int(r) == round_num:
-                start = int(tick_boundaries[i])
-                end = (
-                    int(tick_boundaries[i + 1] - 1)
-                    if i + 1 < len(tick_boundaries)
-                    else int(pa.df["tick"].max())
-                    if not pa.df.empty
-                    else "?"
-                )
-                round_info = {"round_num": round_num, "start_tick": start, "end_tick": end}
-                break
-    except Exception:
-        pass
+    for span_round, start, end in pa.current_round_spans():
+        if span_round == round_num:
+            round_info = {"round_num": round_num, "start_tick": start, "end_tick": end}
+            break
 
     round_data = serializer.serialize_round_summary(round_num, round_info)
     prompt = ROUND_NARRATIVE_PROMPT.format(round_num=round_num, round_data=round_data)

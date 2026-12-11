@@ -45,19 +45,16 @@ npm run dev
 
 This is a full-stack CS2 analytics toolkit: Python backend parses `.dem` replay files and serves data via FastAPI; a React/Konva frontend renders a 2D overhead map with animated player markers and heatmaps.
 
-### Two separate parser paths
+### One parser
 
-The codebase has **two independent parser setups** that both wrap `demoparser2`:
+**`backend/src/parsers/demo_parser.py`'s `DemoParser` is the only code that calls `demoparser2`.** `tests/parsers/test_single_parser.py` fails if any other file under `src/` or `examples/` imports it. Add new demo data as a `DemoParser` method rather than a second parser path; two paths are how the web server and the analysis code came to disagree about rounds.
 
-1. **`backend/examples/position_analysis.py`** — Uses `demoparser2.DemoParser` directly. Parses raw tick data into a single pandas DataFrame at startup and serves it via FastAPI. This is the backend for the web visualization. Fields: `tick, steamid, name, team_name, X, Y, Z, is_alive`.
-
-2. **`backend/src/parsers/demo_parser.py`** — The project's own `DemoParser` wrapper class. Adds round mapping, team name normalization, economy extraction, and returns structured Pydantic models (`Match`, `PlayerFrame`, `Kill`, etc.). Used by the analysis and ML modules.
-
-These two paths use **different field naming conventions**: the raw path uses uppercase `X, Y, Z` and `team_name`; the project parser normalizes to lowercase `x, y, z` and `team` ("CT"/"T").
+- **Tick data** (`get_ticks(fields)`) is a pandas DataFrame with demoparser2's own column names and dtypes (`X, Y, Z`, `team_name` = `"CT"`/`"TERRORIST"`, integer `steamid`) plus a `round_num` column. The web server (`examples/position_analysis.py`) loads `tick, steamid, name, team_name, X, Y, Z, is_alive` at startup and keeps it, the parser and the rounds as module globals; intent features (`src/ml/intent/features.py`) load the wider `INTENT_FIELDS`.
+- **Events and summaries** are Pydantic models: `get_rounds()` → `RoundState`, `get_kills()` → `Kill`, `get_bomb_events()`, `get_economy_by_round()`, `get_match()`. Used by the analysis and ML modules. `get_player_frames()` builds a `PlayerState` per row, with lowercase `x, y, z` and `team` = `"CT"`/`"T"`; it's slow on a whole demo.
 
 ### Team macro (`backend/src/macro/`)
 
-Rule-based round-phase tagger: T track (freezetime/default/contact/fake/execute/post_plant/round_over) and CT track (standard/push/stack/rotate). Works on the raw-parser df (`X, Y, team_name`) and needs `config/maps/<map>_macro.json` (Dust2 only). Zone rectangles come from `config/maps/<map>.yaml`, the same ones the intent zone graph uses. It does not import `src.ml.intent`, because that package pulls in torch. Served as `GET /api/macro/phases` by `examples/macro_routes.py`, which is registered by `intent_server.py`, not by `position_analysis.py`. The frontend's `RoundPhaseBanner` fetches it once. Tests: `cd backend && python -m pytest tests` (synthetic rounds, no demo needed).
+Rule-based round-phase tagger: T track (freezetime/default/contact/fake/execute/post_plant/round_over) and CT track (standard/push/stack/rotate). Works on the web server's tick df (`X, Y, team_name`) and needs `config/maps/<map>_macro.json` (Dust2 only). Zone rectangles come from `config/maps/<map>.yaml`, the same ones the intent zone graph uses. It does not import `src.ml.intent`, because that package pulls in torch. Served as `GET /api/macro/phases` by `examples/macro_routes.py`, which is registered by `intent_server.py`, not by `position_analysis.py`. The frontend's `RoundPhaseBanner` fetches it once. Tests: `cd backend && python -m pytest tests` (synthetic rounds, no demo needed).
 
 ### Frontend data flow
 
@@ -76,12 +73,13 @@ All three filters combine: `GET /api/heatmap?steamid=&team=&round_num=&sample_ra
 
 ### Round numbering
 
-CS2 events use inconsistent round numbering across event types. The backend normalizes this:
-- `round_start` round 1 = warmup; rounds 2+ = real game rounds
-- `round_end` round N = end of actual round N-1 (off by one from round_start)
-- `round_announce_match_start` tick marks warmup end
-- Backend rebuilds: round 1 = pistol round (from match_start to first round_end), rounds 2+ from round_start boundaries
-- Warmup ticks return round 0 from `_get_round_for_tick()`
+The `round` field on CS2 round events can't be trusted (`round_end` carries the *next* round's number, and the warmup has its own `round_start`/`round_end`), so `src/parsers/rounds.py` builds rounds from tick order:
+- Match start = the last `round_announce_match_start` (a restarted match counts from its real start); tick 0 if there is none
+- Real round ends = `round_end` events after match start, in order; round *i* ends at the *i*-th one, with its winner and reason
+- Round 1 starts at match start; each later round starts at the first `round_start` after the previous round's end
+- A `round_start` after the last end is a round the demo cut off (`end_tick=None`, no result)
+- `RoundState.end_tick` is the tick the round was decided. A round's **span** (`round_spans()`, what `GET /api/rounds` returns) runs to the tick before the next round starts, so the round-over period belongs to the round
+- Ticks before round 1 (warmup) get `round_num` 0
 
 ### Map bounds
 

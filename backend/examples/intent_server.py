@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from examples import (
     intent_routes,
     llm_routes,  # noqa: F401 — side-effect import
-    macro_routes,
+    macro_routes,  # noqa: F401 — side-effect import
 )
 
 # Step 2: Import load_and_start from position_analysis.
@@ -58,7 +58,6 @@ if __name__ == "__main__":
 
     # Set demo path for ML model training (Phase B)
     intent_routes.set_demo_path(demo_path)
-    macro_routes.set_demo_path(demo_path)
 
     # load_and_start parses the demo and blocks in uvicorn.run(app).
     # The app now has all intent routes registered.
