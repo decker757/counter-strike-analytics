@@ -39,7 +39,9 @@ async def get_tick_state(tick: int):
         return {"error": "No data loaded"}
 
     # Filter for just the players at this specific tick
-    tick_data = df[df["tick"] == tick]
+    tick_data = df[df["tick"] == tick].copy()
+    # Steamids are 64-bit; as JSON numbers they lose precision in JavaScript.
+    tick_data["steamid"] = tick_data["steamid"].astype(str)
     return tick_data.to_dict(orient="records")
 
 
